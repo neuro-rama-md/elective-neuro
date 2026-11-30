@@ -198,6 +198,15 @@ label.f,div.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-w
 .td{display:flex;flex-direction:column;gap:2px;align-items:flex-start}.tx{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .only-opd .tabs,.only-opd .search,.only-opd #role{display:none!important}.only-opd .panel{border-radius:var(--r)}.only-opd main{padding-top:14px}
 @media (max-width:820px){.only-opd body{padding-bottom:0}.tgrid{grid-template-columns:1fr}.ti{grid-template-columns:96px 1fr}}
+#undobar{position:fixed;left:16px;bottom:18px;z-index:45;display:none;gap:4px;background:#0f172a;border-radius:12px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+#undobar.on{display:flex}#undobar button{border:0;background:transparent;color:#fff;font:inherit;font-weight:600;padding:7px 12px;border-radius:9px;cursor:pointer}
+#undobar button:hover:not(:disabled){background:rgba(255,255,255,.12)}#undobar button:disabled{opacity:.35;cursor:default}#undobar small{font-weight:400;opacity:.7;margin-left:4px}
+.ts{display:flex;align-items:center;gap:12px}.tsb{border:0;background:#fde68a;color:#78350f;font:inherit;font-weight:700;border-radius:8px;padding:4px 10px;cursor:pointer}
+.inl table{min-width:1320px}.inl td{padding:5px 6px}.inl td:nth-child(1){width:150px}.inl td:nth-child(2){min-width:210px}.inl td:nth-child(4){min-width:220px}.inl td:nth-child(8){min-width:180px}.ie{width:100%;border:1px solid transparent;background:#f8fafc;border-radius:7px;padding:5px 7px;font:inherit;font-size:13px;color:var(--ink)}
+.ie:hover{border-color:var(--line)}.ie:focus{outline:none;border-color:var(--pri2);background:#fff;box-shadow:0 0 0 3px #dbeafe}select.ie{padding:4px 4px}
+.ies{font-size:11px;color:var(--mute);margin-right:4px}.ies.ok{color:var(--ok)}.ies.bad{color:var(--bad);font-weight:600}
+@media (max-width:820px){#undobar{bottom:84px;left:10px}}
+.clx{display:inline-block;background:#eef2ff;color:#4338ca;font-weight:600;border-radius:999px;padding:1px 10px;font-size:12px;margin-right:6px}
 </style>
 </head>
 <body>
@@ -262,7 +271,7 @@ const ICON={
 };
 
 /* ================= state ================= */
-const S={electives:[],teachers:[],dens:{months:[],mon:{},thu:{},monExtra:{}},holidays:[],config:{},leaves:[],opd:{}};
+const S={electives:[],teachers:[],dens:{months:[],mon:{},thu:{},monExtra:{}},holidays:[],config:{},leaves:[],opd:{},clinics:[]};
 const DEF_CFG={quotaStart:'2027-05',extMax:2,intMax:4,countStudent:false,countMedrot:false,denMode:'requireDen',studentBanFrom:'05-01',studentBanTo:'07-31',cap:2,rules:[]};
 const V={tab:'opd',mk:mkOf(todayIso),filter:'all',hl:null,loaded:false,err:null,me:{role:'viewer'},opdMode:'week',tf:''};
 /* โหมดส่งอาจารย์: เปิดลิงก์ที่ลงท้าย ?view=opd จะเห็นเฉพาะตาราง OPD (ดูอย่างเดียว) */
@@ -309,6 +318,9 @@ function opdDates(mk){const out=[];const[y,m]=mk.split('-').map(Number);const n=
 const _cache={};
 function tagMatch(t,e){const f=(t.fix||[]).map(x=>String(x).trim().toLowerCase()).filter(Boolean);return f.length&&f.includes(String(e.tag||'').trim().toLowerCase())}
 function capOf(t){const c=cfg();return t.cap>0?+t.cap:c.cap}
+/* คลินิกพิเศษ: ช่วงที่อาจารย์ออกตรวจแต่ไม่จัดแพทย์ Elective (เช่น Botox, DBS, ปิดคลินิก) */
+function clinicOf(t,dow,d){const nth=Math.ceil(parse(d).getDate()/7);
+  return (S.clinics||[]).find(c=>c.teacher===t.id&&(!c.days||c.days==='both'||c.days===dow)&&(!(c.weeks||[]).length||c.weeks.includes(nth))&&(!c.from||d>=c.from)&&(!c.to||d<=c.to))||null}
 function computeMonth(mk){
   const c=cfg();const doc=S.opd[mk]||{};const cells=doc.cells||{};
   const pair={},load={},prevSame={},prevAny={};const days=[];
@@ -316,7 +328,7 @@ function computeMonth(mk){
     const hol=holidayOf(date);
     if(hol){days.push({date,dow,holiday:hol.name});return}
     const ts=S.teachers.filter(t=>t[dow]&&t[dow].on).sort((a,b)=>(a[dow].order||99)-(b[dow].order||99));
-    const rows=ts.map(t=>{const st=teacherStatus(t.id,date,dow);return{t,status:st?st.type:null,statusNote:st?st.note:'',block:st?null:blockReason(t,dow,date,mk),den:denVal(t.id,dow,mk),ids:[],manual:false,text:''}});
+    const rows=ts.map(t=>{const st=teacherStatus(t.id,date,dow);const cl=st?null:clinicOf(t,dow,date);return{t,status:st?st.type:null,statusNote:st?st.note:'',clinic:cl,block:st?null:(cl?(cl.label||'คลินิกพิเศษ')+' (ไม่จัด Elective)':blockReason(t,dow,date,mk)),den:denVal(t.id,dow,mk),ids:[],manual:false,text:''}});
     const present=S.electives.filter(e=>presentOn(e,date,dow)).sort((a,b)=>a.start.localeCompare(b.start)||a.id.localeCompare(b.id));
     const presentSet=new Set(present.map(e=>e.id));
     const taken=new Set();
@@ -358,11 +370,13 @@ function cellText(ids){const g=[];const map={};ids.map(EBY).filter(Boolean).forE
 function weeksOf(days){const w=[];let cur=null;days.forEach(d=>{const dt=parse(d.date);const mon=new Date(dt);mon.setDate(dt.getDate()-((dt.getDay()+6)%7));const k=toIso(mon);if(!cur||cur.k!==k){cur={k,mon:null,thu:null};w.push(cur)}cur[d.dow]=d});return w}
 
 /* ================= data layer ================= */
-let renderQ=false;function rr(){if(renderQ)return;renderQ=true;requestAnimationFrame(()=>{renderQ=false;render()})}
-function toast(msg,err){const t=document.createElement('div');t.className='ts'+(err?' err':'');t.textContent=msg;document.getElementById('toast').appendChild(t);setTimeout(()=>t.remove(),3200)}
-let PIN='';try{PIN=sessionStorage.getItem('enpin')||''}catch(e){}
+let renderQ=false;function rr(){if(V.inlineFocus){V.needRender=true;return}if(renderQ)return;renderQ=true;requestAnimationFrame(()=>{renderQ=false;render()})}
+function toast(msg,err,act){const t=document.createElement('div');t.className='ts'+(err?' err':'');t.textContent=msg;
+  if(act){const b=document.createElement('button');b.textContent=act.label;b.className='tsb';b.onclick=()=>{t.remove();act.fn()};t.appendChild(b)}
+  document.getElementById('toast').appendChild(t);setTimeout(()=>t.remove(),act?6000:3200)}
+let PIN='';try{PIN=sessionStorage.getItem('enpin')||localStorage.getItem('enpin_r')||''}catch(e){}
 /* ======= ตั้งค่า: วาง URL เว็บแอปของ Apps Script (ลงท้ายด้วย /exec) ======= */
-const API_URL='https://script.google.com/macros/s/AKfycbyzj9I0uhGYm4jyV3lZQso16SjTUC104NrqDQXQnVp8NHZPP6q6vz-IFTafvzT7DAsIuw/exec';
+const API_URL='วาง_URL_เว็บแอป_ที่นี่';
 function gs(fn,...args){
   if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL)&&!window.__TEST_API__)return Promise.reject(new Error('ยังไม่ได้ใส่ API_URL ในไฟล์ index.html'));
   return fetch(window.__TEST_API__||API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args}),redirect:'follow'})
@@ -370,34 +384,68 @@ function gs(fn,...args){
     .then(j=>{if(j.err)throw new Error(j.err);return j.ok})}
 let SYNC=0;
 function reindex(){S.eMap={};S.electives.forEach(e=>S.eMap[e.id]=e)}
-function applyAll(json,fromCache){const d=typeof json==='string'?JSON.parse(json):json;S.electives=d.electives||[];S.teachers=d.teachers||[];S.dens=d.dens||{months:[],mon:{},thu:{},monExtra:{}};S.holidays=d.holidays||[];S.leaves=d.leaves||[];S.opd=d.opd||{};S.config=d.config||{};reindex();
+function applyAll(json,fromCache){const d=typeof json==='string'?JSON.parse(json):json;S.electives=d.electives||[];S.teachers=d.teachers||[];S.dens=d.dens||{months:[],mon:{},thu:{},monExtra:{}};S.holidays=d.holidays||[];S.leaves=d.leaves||[];S.opd=d.opd||{};S.config=d.config||{};S.clinics=d.clinics||[];reindex();
   if(!fromCache){V.me=d.me||{role:'viewer'};isAdmin=V.me.role==='admin';canWrite=V.me.role!=='viewer';
     try{const lite=Object.assign({},d,{me:undefined,electives:(d.electives||[]).map(e=>Object.assign({},e,{phone:'',signed:''}))});localStorage.setItem('en_data_v2',JSON.stringify(lite))}catch(e){}}
   renderRole()}
 function busy(n){SYNC=Math.max(0,SYNC+n);renderRole()}
 /* บันทึกแบบเห็นผลทันที: แก้ข้อมูลบนหน้าจอก่อน แล้วค่อยส่งไป Google Sheets เบื้องหลัง */
-function W(fn,ok,local){
+/* ===== บันทึกอัตโนมัติ (outbox): ทุกการแก้ไขจะถูกเก็บไว้ในเครื่องก่อนส่ง
+   ถ้าเน็ตหลุด/ปิดหน้า ระบบจะส่งให้เองเมื่อเปิดใหม่หรือเชื่อมต่อได้ ===== */
+let Q=[];try{Q=JSON.parse(localStorage.getItem('en_outbox')||'[]')}catch(e){Q=[]}
+const INFL=new Set();
+function saveQ(){try{localStorage.setItem('en_outbox',JSON.stringify(Q))}catch(e){}renderRole()}
+const NETERR=/fetch|network|เชื่อมต่อ|timeout|timed out|offline|load failed|NetworkError/i;
+function send(item){INFL.add(item.k);busy(1);
+  return gs(item.fn,PIN,...item.args).then(j=>{INFL.delete(item.k);Q=Q.filter(x=>x.k!==item.k);saveQ();busy(-1);if(!Q.length)applyAll(j);rr();return true})
+   .catch(e=>{INFL.delete(item.k);busy(-1);const m=(e&&e.message)||String(e);
+     if(NETERR.test(m)||navigator.onLine===false){V.offline=true;renderRole();return 'net'}
+     if(/สิทธิ์|เข้าสู่ระบบ/.test(m)&&!PIN){V.needLogin=true;rr();return 'net'}   // ยังไม่ได้เข้าสู่ระบบ: เก็บไว้ก่อน
+     Q=Q.filter(x=>x.k!==item.k);saveQ();toast('บันทึกไม่สำเร็จ: '+m,1);return false})}
+async function flushQ(){for(const it of Q.slice()){if(INFL.has(it.k))continue;const r=await send(it);if(r==='net')return false}V.offline=false;renderRole();return true}
+window.addEventListener('online',()=>{flushQ().then(ok=>{if(ok)reload()})});
+setInterval(()=>{if(Q.length&&!INFL.size)flushQ()},20000);
+function W(fn,args,ok,local,hist){
   if(local){try{local();reindex()}catch(e){}rr()}
-  busy(1);
-  const p=fn().then(j=>{applyAll(j);busy(-1);if(ok)toast(ok);rr();return true})
-    .catch(e=>{busy(-1);toast('บันทึกไม่สำเร็จ: '+((e&&e.message)||e),1);reload(true);return false});
-  return local?Promise.resolve(true):p}
+  const item={k:uid(),fn,args,t:Date.now()};Q.push(item);saveQ();     // เก็บลงเครื่องก่อน
+  if(hist){HU.push(hist);if(HU.length>50)HU.shift();HR.length=0;renderUndo()}
+  send(item).then(r=>{if(r===true&&ok)toast(ok,0,hist?{label:'ย้อนกลับ',fn:undo}:null);
+    else if(r==='net')toast('ยังไม่ได้เชื่อมต่อ — บันทึกไว้ในเครื่องแล้ว จะส่งให้อัตโนมัติ',1);
+    else if(r===false){if(hist){const ix=HU.indexOf(hist);if(ix>=0)HU.splice(ix,1);renderUndo()}reload(true)}});
+  return Promise.resolve(true)}
+/* ===== ย้อนกลับ / ทำซ้ำ ===== */
+const HU=[],HR=[];
+async function undo(){const h=HU.pop();if(!h){toast('ไม่มีรายการให้ย้อนกลับ');return}HR.push(h);renderUndo();await h.undo();toast('ย้อนกลับแล้ว: '+h.label,0,{label:'ทำซ้ำ',fn:redo})}
+async function redo(){const h=HR.pop();if(!h)return;HU.push(h);renderUndo();await h.redo();toast('ทำซ้ำแล้ว: '+h.label)}
+function renderUndo(){let el=document.getElementById('undobar');if(!el){el=document.createElement('div');el.id='undobar';document.body.appendChild(el)}
+  if(!canWrite||(!HU.length&&!HR.length)){el.innerHTML='';el.className='';return}
+  el.className='on';el.innerHTML=`<button data-act="undo" ${HU.length?'':'disabled'} title="${esc(HU.length?HU[HU.length-1].label:'')} (Ctrl+Z)">↶ ย้อนกลับ${HU.length?` <small>${esc(HU[HU.length-1].label.slice(0,24))}</small>`:''}</button><button data-act="redo" ${HR.length?'':'disabled'} title="ทำซ้ำ (Ctrl+Y)">↷</button>`}
 const upsert=(arr,o)=>{const i=arr.findIndex(x=>x.id===o.id);if(i>=0)arr[i]=o;else arr.push(o)};
-const saveElective=e=>W(()=>gs('apiSaveElective',PIN,JSON.stringify(e)),'บันทึกรายชื่อแล้ว',()=>upsert(S.electives,clone(e)));
-const delElective=id=>W(()=>gs('apiDeleteElective',PIN,id),'ลบรายชื่อแล้ว',()=>{S.electives=S.electives.filter(x=>x.id!==id)});
-const saveStore=(name,data,msg)=>W(()=>gs('apiSaveStore',PIN,name,JSON.stringify(data)),msg||'บันทึกแล้ว',()=>{const d=clone(data);if(name==='holidays')S.holidays=d.items;else if(name==='teachers')S.teachers=d.items;else if(name==='dens')S.dens=d;else if(name==='config')S.config=d});
-const saveLeave=l=>W(()=>gs('apiSaveLeave',PIN,JSON.stringify(l)),'บันทึกการลา/ราชการแล้ว',()=>upsert(S.leaves,clone(l)));
-const delLeave=id=>W(()=>gs('apiDeleteLeave',PIN,id),'ลบแล้ว',()=>{S.leaves=S.leaves.filter(x=>x.id!==id)});
-const saveOpd=(mk,d,msg)=>W(()=>gs('apiSaveOpd',PIN,mk,JSON.stringify(d)),msg||'บันทึกตาราง OPD แล้ว',()=>{S.opd=Object.assign({},S.opd,{[mk]:clone(d)})});
-async function reload(fresh){busy(1);try{applyAll(await gs('apiGetAll',PIN,!!fresh));V.loaded=true;V.err=null}catch(e){if(!V.loaded||!S.teachers.length){V.loaded=true;V.err=(e&&e.message)||String(e)}else toast('อัปเดตข้อมูลไม่สำเร็จ ใช้ข้อมูลล่าสุดที่มี',1)}busy(-1);rr()}
+const _saveE=(e,h)=>W('apiSaveElective',[JSON.stringify(e)],'บันทึกรายชื่อแล้ว',()=>upsert(S.electives,clone(e)),h);
+const _delE=(id,h)=>W('apiDeleteElective',[id],'ลบรายชื่อแล้ว',()=>{S.electives=S.electives.filter(x=>x.id!==id)},h);
+const saveElective=e=>{const prev=clone(EBY(e.id)),cur=clone(e);return _saveE(cur,{label:(prev?'แก้ไข ':'เพิ่ม ')+cur.name,undo:()=>prev?_saveE(prev):_delE(cur.id),redo:()=>_saveE(cur)})};
+const delElective=id=>{const prev=clone(EBY(id));return _delE(id,{label:'ลบ '+(prev?prev.name:''),undo:()=>prev&&_saveE(prev),redo:()=>_delE(id)})};
+const _saveL=(l,h)=>W('apiSaveLeave',[JSON.stringify(l)],'บันทึกการลา/ราชการแล้ว',()=>upsert(S.leaves,clone(l)),h);
+const _delL=(id,h)=>W('apiDeleteLeave',[id],'ลบแล้ว',()=>{S.leaves=S.leaves.filter(x=>x.id!==id)},h);
+const tName=id=>(TBY(id)||{}).short||'';
+const saveLeave=l=>{const prev=clone(S.leaves.find(x=>x.id===l.id)),cur=clone(l);return _saveL(cur,{label:cur.type+' '+tName(cur.teacher),undo:()=>prev?_saveL(prev):_delL(cur.id),redo:()=>_saveL(cur)})};
+const delLeave=id=>{const prev=clone(S.leaves.find(x=>x.id===id));return _delL(id,{label:'ลบ'+(prev?prev.type+' '+tName(prev.teacher):''),undo:()=>prev&&_saveL(prev),redo:()=>_delL(id)})};
+const _saveO=(mk,d,msg,h)=>W('apiSaveOpd',[mk,JSON.stringify(d)],msg||'บันทึกตาราง OPD แล้ว',()=>{S.opd=Object.assign({},S.opd,{[mk]:clone(d)})},h);
+const saveOpd=(mk,d,msg)=>{const prev=clone(S.opd[mk]||{cells:{}}),cur=clone(d);return _saveO(mk,cur,msg,{label:'ตาราง OPD '+mkShort(mk),undo:()=>_saveO(mk,prev,'ย้อนตาราง OPD แล้ว'),redo:()=>_saveO(mk,cur)})};
+const storeOf=name=>name==='clinics'?{items:S.clinics}:name==='holidays'?{items:S.holidays}:name==='teachers'?{items:S.teachers}:name==='dens'?S.dens:S.config;
+const _saveS=(name,data,msg,h)=>W('apiSaveStore',[name,JSON.stringify(data)],msg||'บันทึกแล้ว',()=>{const d=clone(data);if(name==='clinics')S.clinics=d.items;else if(name==='holidays')S.holidays=d.items;else if(name==='teachers')S.teachers=d.items;else if(name==='dens')S.dens=d;else if(name==='config')S.config=d},h);
+const SNAME={clinics:'คลินิกพิเศษ',holidays:'วันหยุด',teachers:'รายชื่ออาจารย์',dens:'ตารางเด้น',config:'การตั้งค่า'};
+const saveStore=(name,data,msg)=>{const prev=clone(storeOf(name)),cur=clone(data);return _saveS(name,cur,msg,{label:SNAME[name]||name,undo:()=>_saveS(name,prev,'ย้อนกลับแล้ว'),redo:()=>_saveS(name,cur)})};
+async function reload(fresh){if(Q.length){const ok=await flushQ();if(!ok){rr();return}}if(V.inlineFocus){V.needRender=true}busy(1);try{const j=await gs('apiGetAll',PIN,!!fresh);if(!Q.length)applyAll(j);V.loaded=true;V.err=null}catch(e){if(!V.loaded||!S.teachers.length){V.loaded=true;V.err=(e&&e.message)||String(e)}else toast('อัปเดตข้อมูลไม่สำเร็จ ใช้ข้อมูลล่าสุดที่มี',1)}busy(-1);rr()}
+window.addEventListener('beforeunload',ev=>{flushInline();if(INFL.size){ev.preventDefault();ev.returnValue=''}});
 async function boot(){renderTabs();
   try{const c=localStorage.getItem('en_data_v2');if(c){applyAll(c,true);V.loaded=true;render()}}catch(e){}   // เปิดทันทีจากข้อมูลที่จำไว้
-  renderRole();await reload();
+  renderRole();renderUndo();await reload();
   setInterval(()=>{if(!document.hidden&&document.getElementById('modal').classList.contains('hidden'))reload()},180000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)reload()})}
 function renderRole(){const el=document.getElementById('role');
   const pill=isAdmin?'<span class="pill admin">ผู้ดูแล (Admin)</span>':canWrite?'<span class="pill edit">ผู้บันทึกข้อมูล</span>':'<span class="pill view">ดูอย่างเดียว</span>';
-  el.innerHTML=pill+(PIN?'<button class="pill view" style="border:0;cursor:pointer" data-act="logout">ออกจากระบบ</button>':'<button class="pill view" style="border:0;cursor:pointer" data-act="login">เข้าสู่ระบบแก้ไข</button>')+'<button class="pill view" style="border:0;cursor:pointer" data-act="refresh" title="โหลดข้อมูลล่าสุดจาก Google Sheets">'+(SYNC?'<span class="spin" style="width:12px;height:12px;border-width:2px;margin:0;display:inline-block;vertical-align:-2px"></span> กำลังซิงก์':'↻')+'</button>'}
+  el.innerHTML=pill+(PIN?'<button class="pill view" style="border:0;cursor:pointer" data-act="logout">ออกจากระบบ</button>':'<button class="pill view" style="border:0;cursor:pointer" data-act="login">เข้าสู่ระบบแก้ไข</button>')+(Q.length?`<span class="pill" style="background:${V.offline?'#fecaca;color:#7f1d1d':'#fde68a;color:#78350f'}" title="รายการที่บันทึกไว้ในเครื่อง รอส่งไป Google Sheets">${V.offline?'ออฟไลน์ · ':''}รอส่ง ${Q.length}</span>`:'')+'<button class="pill view" style="border:0;cursor:pointer" data-act="refresh" title="โหลดข้อมูลล่าสุดจาก Google Sheets">'+(SYNC?'<span class="spin" style="width:12px;height:12px;border-width:2px;margin:0;display:inline-block;vertical-align:-2px"></span> กำลังซิงก์':'↻')+'</button>'}
 
 /* ================= tabs / routing ================= */
 const TABS=[['opd','ตาราง OPD'],['list','รายชื่อ Elective'],['den','ตารางเด้นนิวโร'],['leave','ลา / วันหยุด'],['rules','ตั้งค่า & กติกา']];
@@ -417,7 +465,7 @@ function render(){const m=document.getElementById('main');if(V.only)V.tab='opd';
   if(V.err)top='<div class="alert bad">โหลดข้อมูลจาก Google Sheets ไม่สำเร็จ: '+esc(V.err)+'</div>';
   else if(!S.teachers.length&&!S.electives.length)top='<div class="alert warn">ยังไม่มีข้อมูลในระบบ</div>';
   const fn={opd:vOPD,list:vList,den:vDen,leave:vLeave,rules:vRules}[V.tab]||vOPD;
-  m.innerHTML=top+`<div class="panel">${fn()}</div>`}
+  m.innerHTML=top+draftBanner()+`<div class="panel">${fn()}</div>`;renderUndo()}
 
 /* ---------- list view ---------- */
 function vList(){const mk=V.mk,c=cfg();
@@ -430,6 +478,16 @@ function vList(){const mk=V.mk,c=cfg();
     return `<div class="stat" style="${over?'border-color:#f3b4b4;background:#fff8f8':''}"><div class="k">${k}</div><div class="v">${v}${ap?`<small> / ${max}</small>`:''}</div>
     ${ap?(over?'<span class="lock chip c-bad">'+ICON.lock+' เกินโควตา</span>':full?'<span class="lock chip c-bad">'+ICON.lock+' เต็ม · ล็อก</span>':'<span class="lock chip c-ok">ว่าง '+(max-v)+'</span>'):'<span class="lock chip c-doc">ยังไม่จำกัด</span>'}
     <div class="bar"><i style="width:${pct}%;background:${over||full?'var(--bad)':color}"></i></div></div>`};
+  const IN=V.inline&&canWrite;
+  const ie=(e,k,ph,w)=>`<input class="ie" data-ie="${k}" data-id="${e.id}" value="${esc(e[k]||'')}" placeholder="${ph||''}" ${w?`style="width:${w}"`:''}>`;
+  const sel=(e,k,opts)=>`<select class="ie" data-ie="${k}" data-id="${e.id}">${opts.map(([v,l])=>`<option value="${v}" ${e[k]===v?'selected':''}>${l}</option>`).join('')}</select>`;
+  const rowsIn=list.map(e=>`<tr data-eid="${e.id}" class="ier">
+    <td><input type="date" class="ie" data-ie="start" data-id="${e.id}" value="${e.start}"><input type="date" class="ie" data-ie="end" data-id="${e.id}" value="${e.end}" style="margin-top:3px"></td>
+    <td>${ie(e,'name','ชื่อ-สกุล')}</td><td>${ie(e,'position','ตำแหน่ง')}</td>
+    <td>${ie(e,'institute','สถาบัน')}<div class="row" style="gap:4px;margin-top:3px">${sel(e,'inst_type',[['internal','ในสถาบัน'],['external','นอกสถาบัน']])}${sel(e,'cat',[['doctor','แพทย์'],['student','นศพ.'],['medrot','R2 Med']])}</div></td>
+    <td>${sel(e,'days',[['both','จ. + พฤ.'],['thu','เฉพาะพฤหัส'],['mon','เฉพาะจันทร์']])}${ie(e,'tag','หน่วยใน OPD')}</td>
+    <td>${ie(e,'signed','')}</td><td>${ie(e,'phone','')}</td><td>${ie(e,'note','')}</td>
+    <td style="white-space:nowrap"><span class="ies" data-st="${e.id}"></span><button class="icon-btn" data-act="eedit" data-id="${e.id}" title="เปิดฟอร์มเต็ม">${ICON.edit}</button><button class="icon-btn" data-act="edel" data-id="${e.id}" title="ลบ" style="color:var(--bad)">${ICON.del}</button></td></tr>`).join('');
   const rows=list.map(e=>`<tr data-eid="${e.id}">
     <td style="white-space:nowrap">${esc(fmtRange(e.start,e.end))}</td>
     <td><div class="nm">${esc(e.name)}</div>${e.leaves&&e.leaves.length?`<div class="small" style="color:var(--bad)">ลา: ${e.leaves.map(x=>{const[a,b]=x.split(':');return esc(b&&b!==a?fmtRange(a,b):fmtD(a))}).join(', ')}</div>`:''}</td>
@@ -442,13 +500,14 @@ function vList(){const mk=V.mk,c=cfg();
      <div class="muted small">${esc(e.position)} · ${esc(e.institute)}</div>
      <div class="meta"><span class="chip c-doc">${esc(fmtRange(e.start,e.end))}</span>${instChip(e)}${catChip(e)}${e.days==='thu'?'<span class="chip c-thu">เฉพาะพฤหัส</span>':''}</div>${e.note?`<div class="small muted" style="margin-top:6px">${esc(e.note)}</div>`:''}</div>`).join('');
   return `<div class="section-h"><h2>รายชื่อแพทย์ Elective</h2><span class="sp"></span>${monthNav()}
-     <button class="btn" data-act="signsheet">${ICON.dl} ใบลงชื่อ</button>${canWrite?`<button class="btn pri" data-act="eadd">${ICON.plus} เพิ่มรายชื่อ</button>`:''}</div>
+     <button class="btn" data-act="signsheet">${ICON.dl} ใบลงชื่อ</button>${canWrite?`<button class="btn hide-m ${V.inline?'pri':''}" data-act="inline" title="แก้ไขข้อมูลในตารางได้ทันที บันทึกอัตโนมัติ">${V.inline?'✓ กำลังแก้ไขในตาราง':'✎ แก้ไขในตาราง'}</button>`:''}${canWrite?`<button class="btn pri" data-act="eadd">${ICON.plus} เพิ่มรายชื่อ</button>`:''}</div>
    <div class="grid4">${qs('นอกสถาบัน',q.ext,c.extMax,'var(--ext)')}${qs('ในสถาบัน',q.int,c.intMax,'var(--int)')}
      <div class="stat"><div class="k">นศพ. Elective</div><div class="v">${stu}</div><div class="small muted">${c.countStudent?'นับรวมโควตา':'ไม่นับโควตา'}</div></div>
      <div class="stat"><div class="k">R2 Med วนนิวโร</div><div class="v">${rot}</div><div class="small muted">${c.countMedrot?'นับรวมโควตา':'ไม่นับโควตา'}</div></div></div>
    ${ap?`<div class="note">${ICON.lock} ตั้งแต่ ${mkLabel(c.quotaStart)} เป็นต้นไป จำกัดแพทย์นอกสถาบันไม่เกิน ${c.extMax} คน และในสถาบันไม่เกิน ${c.intMax} คนต่อเดือน — เมื่อเต็ม ระบบจะล็อกไม่ให้เพิ่ม (Admin ปลดล็อกได้)</div>`:`<div class="note">เดือนนี้ยังไม่อยู่ในช่วงจำกัดโควตา (เริ่มจำกัด ${mkLabel(c.quotaStart)})</div>`}
    <div class="row" style="margin:14px 0 10px"><div class="filters">${[['all','ทั้งหมด',inM.length],['int','ในสถาบัน'],['ext','นอกสถาบัน'],['stu','นศพ.'],['rot','R2 Med']].map(([k,l,n])=>`<button data-act="filt" data-f="${k}" class="${V.filter===k?'on':''}">${l}${n!=null?` (${n})`:''}</button>`).join('')}</div></div>
-   ${list.length?`<div class="tw desk"><table class="t"><thead><tr><th>วัน เดือน ปี</th><th>ชื่อ-สกุล</th><th>ตำแหน่ง</th><th>สถาบัน</th><th>วันที่ลง OPD</th><th>ลงชื่อ</th><th>เบอร์โทร</th><th>หมายเหตุ</th>${canWrite?'<th></th>':''}</tr></thead><tbody>${rows}</tbody></table></div><div class="cards">${cards}</div>`:'<div class="empty">ไม่มีรายชื่อในเดือนนี้</div>'}
+   ${list.length?`<div class="tw desk ${IN?'inl':''}"><table class="t"><thead><tr><th>วัน เดือน ปี</th><th>ชื่อ-สกุล</th><th>ตำแหน่ง</th><th>สถาบัน</th><th>วันที่ลง OPD</th><th>ลงชื่อ</th><th>เบอร์โทร</th><th>หมายเหตุ</th>${canWrite?'<th></th>':''}</tr></thead><tbody>${IN?rowsIn:rows}</tbody></table></div><div class="cards">${cards}</div>`:'<div class="empty">ไม่มีรายชื่อในเดือนนี้</div>'}
+   ${IN?'<div class="note" style="margin-top:8px">โหมดแก้ไขในตาราง: พิมพ์แก้ได้ทันที ระบบบันทึกอัตโนมัติเมื่อหยุดพิมพ์ 1 วินาที หรือเมื่อคลิกออกจากช่อง · กด ↶ ย้อนกลับ (Ctrl+Z) ได้ถ้าแก้ผิด · การเพิ่มคนใหม่ใช้ปุ่ม “เพิ่มรายชื่อ”</div>':''}
    ${rulesBox()}`}
 function rulesBox(){const r=cfg().rules||[];return r.length?`<div class="rules"><b>กติกาการรับ Elective</b><ul>${r.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
 
@@ -462,13 +521,14 @@ function vOPD(){const R=computeMonth(V.mk);const W2=weeksOf(R.days);const hl=V.h
     const rows=d.rows.filter(r=>!V.tf||r.t.id===V.tf).map(r=>{let el='';let cls='';
       if(r.status){el=`<span class="stx ${r.status==='ราชการ'||r.status==='ประชุม'?'r':''}">${esc(r.status)}</span>${r.statusNote?` <span class="small muted">${esc(r.statusNote)}</span>`:''}`;cls='st'}
       else if(r.ids.length||r.text){el=r.ids.map(id=>{const e=EBY(id);return `<span class="dname ${hl===id?'hl':''} ${r.manual?'man':''}" title="${esc(e.name+' · '+e.institute)}">${esc(shortName(e))}${e.tag?` <small style="font-weight:500;opacity:.75">(${esc(e.tag)})</small>`:''}</span>`}).join('')+(r.text?`<span class="small">${esc(r.text)}</span>`:'')}
+      else if(r.clinic){el=`<span class="clx">${esc(r.clinic.label||'คลินิกพิเศษ')}</span><span class="small muted">ไม่จัด Elective</span>`;cls='blk'}
       else if(r.block){el=`<span title="${esc(r.block)}">— ${esc(r.block)}</span>`;cls='blk'}
       else{cls='empty-el'}
       return `<div class="trow ${cls} ${canWrite?'click':''}" data-act="cell" data-d="${d.date}" data-t="${r.t.id}"><div class="rm">${esc(r.t[dow].room)}</div><div class="tn">${esc(r.t.short)}${r.den&&r.den!=='X'?`<small>เด้น: ${esc(r.den)}</small>`:r.den==='X'?'<small>ไม่มีเด้น</small>':''}</div><div class="el">${el}</div></div>`}).join('');
     const un=d.unassigned&&d.unassigned.length?`<div class="unas">ยังไม่ได้จัด (อาจารย์ไม่ว่าง): ${d.unassigned.map(id=>esc(shortName(EBY(id)))).join(', ')}</div>`:'';
     return `<div class="day ${dow}"><div class="dh"><div class="dd">${dt.getDate()}</div><div class="dl">${DOWF[dow]}<br>${TH_MF[dt.getMonth()]} ${dt.getFullYear()+543}</div><span class="cnt">${n} คน</span></div>${rows}${un}</div>`};
   const pers=hl&&EBY(hl);
-  return `<div class="section-h"><h2>ตารางแพทย์ Elective ลงตรวจ OPD</h2>${V.only?'':(R.locked?'<span class="chip c-bad">'+ICON.lock+' ล็อกแล้ว</span>':'<span class="chip c-ok">จัดอัตโนมัติ</span>')}<span class="sp"></span>${monthNav()}</div>
+  return `<div class="section-h"><h2>ตารางแพทย์ Elective ลงตรวจ OPD</h2>${V.only?'':(R.locked?'<span class="chip c-bad" title="ตารางคงที่ จะเปลี่ยนเฉพาะช่องที่แก้เอง หรือเมื่ออาจารย์/แพทย์ลา">'+ICON.lock+' ตรึงตารางแล้ว</span>':'<span class="chip c-ok" title="ยังจัดใหม่อัตโนมัติเมื่อข้อมูลเปลี่ยน">จัดอัตโนมัติ (ยังไม่ตรึง)</span>')}<span class="sp"></span>${monthNav()}</div>
    ${V.only?`<div class="note" style="margin-bottom:10px">ตารางแพทย์ Elective ที่ลงตรวจกับอาจารย์ในเดือนนี้ · เลือกชื่ออาจารย์เพื่อดูเฉพาะของตนเอง</div>`:''}
    <div class="row" style="margin-bottom:10px">
      <div class="seg"><button data-act="opdmode" data-m="teacher" class="${V.opdMode==='teacher'?'on':''}">ตามอาจารย์</button><button data-act="opdmode" data-m="week" class="${V.opdMode==='week'?'on':''}">รายสัปดาห์</button></div>
@@ -478,7 +538,7 @@ function vOPD(){const R=computeMonth(V.mk);const W2=weeksOf(R.days);const hl=V.h
    <div class="row" style="margin-bottom:6px">
      <button class="btn pri" data-act="print">${ICON.dl} พิมพ์ (A4)</button>
      ${canWrite?`<button class="btn" data-act="xlsOpd">${ICON.dl} สร้างแท็บใน Sheets</button>`:''}
-     ${isAdmin?(R.locked?`<button class="btn red" data-act="unlock">ปลดล็อกเดือนนี้</button>`:`<button class="btn" data-act="lockm">${ICON.lock} ล็อกตารางเดือนนี้</button>`):''}
+     ${R.locked?(isAdmin?`<button class="btn red" data-act="unlock">ยกเลิกการตรึง (จัดใหม่)</button>`:''):(canWrite?`<button class="btn" data-act="lockm">${ICON.lock} ตรึงตารางเดือนนี้</button>`:'')}
      ${canWrite?`<button class="btn" data-act="ladd">${ICON.plus} อาจารย์ลา / ราชการ / Off OPD</button>`:''}
      <span class="sp"></span>
      <select class="in" style="width:auto;min-width:200px" data-act="hlsel"><option value="">ดูตารางของแพทย์รายบุคคล…</option>${S.electives.filter(e=>overlapsMonth(e,V.mk)).sort((a,b)=>a.name.localeCompare(b.name,'th')).map(e=>`<option value="${e.id}" ${hl===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select>
@@ -496,6 +556,7 @@ function teacherView(R){
       const r=d.rows.find(x=>x.t.id===t.id);if(!r)return '';
       let el;if(r.status)el=`<span class="stx ${r.status==='ราชการ'||r.status==='ประชุม'?'r':''}">${esc(r.status)}</span>`;
       else if(r.ids.length||r.text)el=r.ids.map(id=>{const e=EBY(id);return `<span class="dname ${V.hl===id?'hl':''}">${esc(shortName(e))}${e.tag?` <small style="font-weight:500;opacity:.75">(${esc(e.tag)})</small>`:''}</span>`}).join(' ')+(r.text?` <span class="small">${esc(r.text)}</span>`:'');
+      else if(r.clinic)el=`<span class="clx">${esc(r.clinic.label||'คลินิกพิเศษ')}</span><span class="small muted">ไม่จัด Elective</span>`;
       else el=`<span class="muted small">${r.block?esc(r.block):'—'}</span>`;
       return `<div class="ti"><div class="td">${lab}<small class="muted">ห้อง ${esc(t[d.dow].room)}</small></div><div class="tx">${el}</div></div>`}).join('');
     const cnt=new Set();R.days.forEach(d=>{if(d.rows){const r=d.rows.find(x=>x.t.id===t.id);if(r)r.ids.forEach(i=>cnt.add(i))}});
@@ -571,12 +632,47 @@ function vRules(){const c=cfg();const ro=isAdmin?'':'disabled';
   ${isAdmin?'<div class="row" style="margin:12px 0"><span class="sp"></span><button class="btn pri" data-act="cfgSave">บันทึกการตั้งค่า</button></div>':''}
   <div class="section-h" style="margin-top:18px"><h2>อาจารย์ ห้องตรวจ และวันงดรับ</h2><span class="sp"></span>${isAdmin?`<button class="btn" data-act="tadd">${ICON.plus} เพิ่มอาจารย์</button><button class="btn pri" data-act="tsave">บันทึกรายชื่ออาจารย์</button>`:''}</div>
   <div class="tw" id="ttable"><table class="t"><thead><tr><th>อาจารย์</th><th>วันจันทร์ (ห้อง · ลำดับ · งดสัปดาห์ที่)</th><th>วันพฤหัสบดี (ห้อง · ลำดับ · งดสัปดาห์ที่)</th><th>หน่วยประจำ (fix) · รับสูงสุด</th><th>หมายเหตุ</th>${isAdmin?'<th></th>':''}</tr></thead><tbody>${tRows}</tbody></table></div>
-  <div class="note" style="margin-top:10px">“งดสัปดาห์ที่” = สัปดาห์ของเดือนที่อาจารย์งดรับ Elective เช่น อ.พิรดา จันทร์ = 1, พฤหัส = 3 · อ.พิเชฐ จันทร์ = 1,2 (Botox, DBS)<br>“หน่วยประจำ (fix)” = ระบบจัดแพทย์หน่วยนั้นให้อาจารย์ท่านนี้ก่อนเสมอ (พิมพ์ให้ตรงกับช่อง หน่วยในตาราง OPD เช่น femmed, gen med) · “รับสูงสุด” = จำนวนแพทย์ต่อครั้ง (เว้นว่าง = ค่ากลาง)<br>ระบบจะเลี่ยงไม่ให้แพทย์อยู่กับอาจารย์ท่านเดิมซ้ำกับสัปดาห์ที่แล้ว ยกเว้นไม่มีห้องอื่นว่าง</div>`}
+  <div class="note" style="margin-top:10px">“งดสัปดาห์ที่” = สัปดาห์ของเดือนที่อาจารย์งดรับ Elective เช่น อ.พิรดา จันทร์ = 1, พฤหัส = 3 · อ.พิเชฐ จันทร์ = 1,2 (Botox, DBS)<br>“หน่วยประจำ (fix)” = ระบบจัดแพทย์หน่วยนั้นให้อาจารย์ท่านนี้ก่อนเสมอ (พิมพ์ให้ตรงกับช่อง หน่วยในตาราง OPD เช่น femmed, gen med) · “รับสูงสุด” = จำนวนแพทย์ต่อครั้ง (เว้นว่าง = ค่ากลาง)<br>ระบบจะเลี่ยงไม่ให้แพทย์อยู่กับอาจารย์ท่านเดิมซ้ำกับสัปดาห์ที่แล้ว ยกเว้นไม่มีห้องอื่นว่าง</div>
+  <div class="section-h" style="margin-top:22px"><h2>คลินิกพิเศษ / ช่วงที่ไม่จัดแพทย์ Elective</h2><span class="sp"></span>${isAdmin?`<button class="btn" data-act="cadd">${ICON.plus} เพิ่มคลินิก</button><button class="btn pri" data-act="csave2">บันทึกคลินิกพิเศษ</button>`:''}</div>
+  <div class="note" style="margin-bottom:8px">อาจารย์ออกตรวจตามปกติ แต่ช่วงนี้<b>ไม่จัดแพทย์ Elective</b> เช่น คลินิก Botox, DBS, ปิดคลินิก · ตาราง OPD จะแสดงชื่อคลินิกแทน · “สัปดาห์ที่” เว้นว่าง = ทุกสัปดาห์ · “ตั้งแต่/ถึง” เว้นว่าง = ใช้ตลอด</div>
+  <div class="tw" id="ctable"><table class="t"><thead><tr><th>อาจารย์</th><th>วัน</th><th>สัปดาห์ที่ของเดือน</th><th>ชื่อคลินิก / เหตุผล</th><th>ตั้งแต่</th><th>ถึง</th>${isAdmin?'<th></th>':''}</tr></thead><tbody>
+  ${(S.clinics||[]).map((k,i)=>`<tr data-i="${i}">
+    <td><select class="in" data-k="teacher" ${ro}>${S.teachers.map(t=>`<option value="${t.id}" ${k.teacher===t.id?'selected':''}>${esc(t.short)}</option>`).join('')}</select></td>
+    <td><select class="in" data-k="days" ${ro}><option value="mon" ${k.days==='mon'?'selected':''}>จันทร์</option><option value="thu" ${k.days==='thu'?'selected':''}>พฤหัสบดี</option><option value="both" ${k.days==='both'?'selected':''}>จ. และ พฤ.</option></select></td>
+    <td><input class="in" data-k="weeks" value="${esc((k.weeks||[]).join(','))}" placeholder="ทุกสัปดาห์" ${ro} style="width:110px"></td>
+    <td><input class="in" data-k="label" value="${esc(k.label||'')}" placeholder="เช่น คลินิก Botox" ${ro}></td>
+    <td><input class="in" type="date" data-k="from" value="${k.from||''}" ${ro}></td><td><input class="in" type="date" data-k="to" value="${k.to||''}" ${ro}></td>
+    ${isAdmin?`<td><button class="icon-btn" style="color:var(--bad)" data-act="cdel" data-i="${i}">${ICON.del}</button></td>`:''}</tr>`).join('')||`<tr><td colspan="7" class="empty">ยังไม่มีคลินิกพิเศษ${isAdmin?' — กด “เพิ่มคลินิก”':''}</td></tr>`}
+  </tbody></table></div>`}
+
+
+/* ---------- แก้ไขในตาราง + บันทึกอัตโนมัติ ---------- */
+const IET={};
+function rowObj(id){const e=clone(EBY(id));if(!e)return null;document.querySelectorAll(`.ie[data-id="${id}"]`).forEach(i=>{e[i.dataset.ie]=i.value.trim()});return e}
+function setSt(id,txt,cls){const s=document.querySelector(`.ies[data-st="${id}"]`);if(s){s.textContent=txt;s.className='ies '+(cls||'')}}
+function saveRow(id){clearTimeout(IET[id]);delete IET[id];const e=rowObj(id);if(!e)return;const old=EBY(id);
+  if(JSON.stringify(e)===JSON.stringify(old)){setSt(id,'');return}
+  if(!e.name||!e.start||!e.end||e.end<e.start){setSt(id,'ข้อมูลไม่ครบ','bad');return}
+  const v=violations(e);if(v.length&&!(isAdmin&&old.override)){setSt(id,'ล็อก','bad');toast('ระบบล็อก: '+v[0],1);return}
+  setSt(id,'บันทึกแล้ว ✓','ok');saveElective(e)}
+function flushInline(){Object.keys(IET).forEach(saveRow)}
+document.addEventListener('input',ev=>{const i=ev.target.closest('.ie');if(!i)return;const id=i.dataset.id;setSt(id,'กำลังพิมพ์…');clearTimeout(IET[id]);IET[id]=setTimeout(()=>saveRow(id),1000)});
+document.addEventListener('change',ev=>{const i=ev.target.closest('.ie');if(i)saveRow(i.dataset.id)});
+document.addEventListener('focusin',ev=>{if(ev.target.closest('.ie'))V.inlineFocus=true});
+document.addEventListener('focusout',ev=>{const i=ev.target.closest('.ie');if(!i)return;saveRow(i.dataset.id);
+  setTimeout(()=>{if(!document.activeElement||!document.activeElement.closest||!document.activeElement.closest('.ie')){V.inlineFocus=false;if(V.needRender){V.needRender=false;rr()}}},50)});
+
+/* ---------- ฉบับร่างของฟอร์ม (กันข้อมูลหายถ้าหลุด) ---------- */
+function saveDraft(kind,isNew,data){try{localStorage.setItem('en_draft',JSON.stringify({kind,isNew,data,t:Date.now()}))}catch(e){}}
+function getDraft(){try{const d=JSON.parse(localStorage.getItem('en_draft')||'null');if(d&&Date.now()-d.t<14*864e5)return d}catch(e){}return null}
+function clearDraft(){try{localStorage.removeItem('en_draft')}catch(e){}}
+function draftBanner(){if(Q.length&&!PIN)return `<div class="alert warn row">มีข้อมูลที่บันทึกไว้ในเครื่อง รอส่ง ${Q.length} รายการ — กรุณาเข้าสู่ระบบเพื่อส่งข้อมูล<span class="sp"></span><button class="btn sm pri" data-act="login">เข้าสู่ระบบ</button></div>`;const d=getDraft();if(!d||!canWrite)return'';const nm=d.kind==='elective'?(d.data.name||'(ยังไม่มีชื่อ)'):(tName(d.data.teacher)+' '+(d.data.type||''));
+  return `<div class="alert warn row" style="justify-content:space-between">มีข้อมูลที่กรอกค้างไว้ยังไม่ได้บันทึก: <b>${esc(nm)}</b> <span class="small muted">(${new Date(d.t).toLocaleString('th-TH')})</span><span class="sp"></span><button class="btn sm pri" data-act="draftopen">กรอกต่อ</button><button class="btn sm" data-act="draftdrop">ทิ้ง</button></div>`}
 
 /* ================= modal ================= */
 function openModal(html){document.getElementById('mbox').innerHTML=html;document.getElementById('modal').classList.remove('hidden')}
 function closeModal(){document.getElementById('modal').classList.add('hidden');document.getElementById('mbox').innerHTML=''}
-document.getElementById('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+document.getElementById('modal').addEventListener('click',e=>{if(e.target.id==='modal'&&!document.querySelector('#mbox form'))closeModal()});
 function confirmBox(msg,okLabel,cb){openModal(`<div class="mh"><h3>ยืนยัน</h3></div><div class="mb">${msg}</div><div class="mf"><button class="btn" data-act="mclose">ยกเลิก</button><button class="btn red" id="cfok">${okLabel}</button></div>`);
   document.getElementById('cfok').onclick=async()=>{closeModal();await cb()}}
 
@@ -619,6 +715,7 @@ function electiveForm(e0,isNew){const e=Object.assign({id:uid(),name:'',position
     const unlocked=upd();return{o,v,unlocked}};
   f.addEventListener('input',ev=>{if(ev.target.name==='institute'&&!instTouched){const it=/รามา/.test(ev.target.value)?'internal':'external';e.inst_type=it;document.querySelectorAll('#itseg button').forEach(b=>b.classList.toggle('on',b.dataset.v===it))}check()});
   f.addEventListener('change',check);
+  const dsave=()=>{const o=read();o.inst_type=e.inst_type;o.leaves=e.leaves||[];saveDraft('elective',isNew,o)};f.addEventListener('input',dsave);f.addEventListener('change',dsave);
   document.getElementById('itseg').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;instTouched=true;e.inst_type=b.dataset.v;document.querySelectorAll('#itseg button').forEach(x=>x.classList.toggle('on',x===b));check()};
   const redrawLv=()=>{document.getElementById('lvchips').innerHTML=(e.leaves||[]).map((x,i)=>`<span class="chip c-bad">${esc(x.includes(':')?fmtRange(...x.split(':')):fmtD(x))} <button type="button" class="icon-btn" data-lv="${i}" style="padding:0">${ICON.x}</button></span>`).join('')};
   document.getElementById('lvAdd').onclick=()=>{const a=document.getElementById('lvA').value,b=document.getElementById('lvB').value||a;if(!a)return;e.leaves=(e.leaves||[]).concat(b>a?a+':'+b:a);redrawLv()};
@@ -626,7 +723,7 @@ function electiveForm(e0,isNew){const e=Object.assign({id:uid(),name:'',position
   document.getElementById('esave').onclick=async()=>{const{o,v,unlocked}=check();if(document.getElementById('esave').disabled)return;
     o.inst_type=e.inst_type;o.leaves=e.leaves||[];
     if(v.length&&unlocked){o.override={reason:(document.getElementById('ovr').value||'').trim(),at:new Date().toISOString()}}else delete o.override;
-    const ok=await saveElective(clone(o));if(ok){closeModal();if(isNew&&mkOf(o.start)!==V.mk&&!overlapsMonth(o,V.mk)){V.mk=mkOf(o.start);rr()}}};
+    const ok=await saveElective(clone(o));if(ok){clearDraft();closeModal();if(isNew&&mkOf(o.start)!==V.mk&&!overlapsMonth(o,V.mk)){V.mk=mkOf(o.start);rr()}}};
   check()}
 
 function viewElective(id){const e=EBY(id);if(!e)return;
@@ -649,9 +746,17 @@ function leaveForm(l0,preset){const l=Object.assign({id:uid(),teacher:(S.teacher
     <label class="f">ถึงวันที่<input type="date" name="to" value="${l.to}"></label>
     <label class="f full">หมายเหตุ<input name="note" value="${esc(l.note)}"></label></form></div>
    <div class="mf"><button class="btn" data-act="mclose">ยกเลิก</button><button class="btn pri" id="lsave">บันทึก</button></div>`);
+  {const lf=document.getElementById('lf');const ds=()=>{const fd=new FormData(lf);const o=Object.assign({},l);['teacher','type','days','from','to','note'].forEach(k=>o[k]=(fd.get(k)||'').toString());saveDraft('leave',!l0,o)};lf.addEventListener('input',ds);lf.addEventListener('change',ds)}
   document.getElementById('lsave').onclick=async()=>{const fd=new FormData(document.getElementById('lf'));const o=Object.assign({},l);['teacher','type','days','from','to','note'].forEach(k=>o[k]=(fd.get(k)||'').toString().trim());
-    if(!o.from){toast('กรุณาระบุวันที่',1);return}if(!o.to||o.to<o.from)o.to=o.from;if(await saveLeave(o))closeModal()}}
+    if(!o.from){toast('กรุณาระบุวันที่',1);return}if(!o.to||o.to<o.from)o.to=o.from;monthsIn(o.from,o.to).forEach(m=>ensureFrozen(m,'บันทึกอาจารย์ลา'));if(await saveLeave(o)){clearDraft();closeModal()}}}
 
+/* ตรึงตาราง: เก็บตาราง OPD ของเดือนที่จัดไว้ตอนนี้ ทำให้ไม่ขยับเมื่อมีการแก้ไขภายหลัง */
+function frozenDoc(mk){const D=clone(S.opd[mk]||{cells:{}});if(D.locked)return D;const R=computeMonth(mk);const snap={};
+  R.days.forEach(d=>{if(!d.rows)return;snap[d.date]={};d.rows.forEach(r=>{if(!r.manual)snap[d.date][r.t.id]=r.ids.slice()})});
+  D.locked=true;D.snap=snap;D.lockedAt=new Date().toISOString();D.autoLocked=true;return D}
+function ensureFrozen(mk,why){if(!canWrite||(S.opd[mk]&&S.opd[mk].locked))return;
+  W('apiSaveOpd',[mk,JSON.stringify(frozenDoc(mk))],null,()=>{S.opd=Object.assign({},S.opd,{[mk]:frozenDoc(mk)})});
+  toast('ตรึงตาราง OPD '+mkShort(mk)+' แล้ว'+(why?' ('+why+')':'')+' — ตารางจะไม่ขยับเอง')}
 function cellForm(date,tid){const mk=mkOf(date);const R=computeMonth(mk);const d=R.days.find(x=>x.date===date);if(!d||!d.rows)return;const r=d.rows.find(x=>x.t.id===tid);if(!r)return;
   const others=new Set();d.rows.forEach(x=>{if(x!==r)x.ids.forEach(i=>others.add(i))});
   const pres=d.present.map(EBY).filter(Boolean);
@@ -667,7 +772,7 @@ function cellForm(date,tid){const mk=mkOf(date);const R=computeMonth(mk);const d
     <div class="small muted" style="margin-top:8px">เมื่อบันทึกแบบจัดเอง ระบบจะไม่จัดอัตโนมัติในช่องนี้ และแพทย์ที่เลือกจะถูกย้ายออกจากห้องอื่นในวันนั้น</div>
    </div>
    <div class="mf">${r.manual?'<button class="btn" id="creset" style="margin-right:auto">คืนค่าจัดอัตโนมัติ</button>':''}<button class="btn" data-act="mclose">ยกเลิก</button><button class="btn pri" id="csave">บันทึกช่องนี้</button></div>`);
-  const doc=()=>clone(S.opd[mk]||{cells:{}});
+  const doc=()=>frozenDoc(mk);
   document.getElementById('csave').onclick=async()=>{const ids=[...document.querySelectorAll('.cklist input:checked')].map(i=>i.value);const text=document.getElementById('ctext').value.trim();
     const D=doc();D.cells=D.cells||{};D.cells[date+'|'+tid]={ids,text};
     // remove from other manual cells/snapshot on same date
@@ -675,14 +780,14 @@ function cellForm(date,tid){const mk=mkOf(date);const R=computeMonth(mk);const d
     if(D.snap&&D.snap[date])Object.keys(D.snap[date]).forEach(t=>{D.snap[date][t]=D.snap[date][t].filter(i=>!ids.includes(i))});
     if(await saveOpd(mk,D))closeModal()};
   const rs=document.getElementById('creset');if(rs)rs.onclick=async()=>{const D=doc();if(D.cells)delete D.cells[date+'|'+tid];if(await saveOpd(mk,D,'คืนค่าอัตโนมัติแล้ว'))closeModal()};
-  const ss=document.getElementById('stset');if(ss)ss.onclick=async()=>{const v=document.getElementById('stsel').value;if(!v)return;if(await saveLeave({id:uid(),teacher:tid,type:v,from:date,to:date,days:d.dow,note:''}))closeModal()};
+  const ss=document.getElementById('stset');if(ss)ss.onclick=async()=>{const v=document.getElementById('stsel').value;if(!v)return;ensureFrozen(mk,'แก้ไขตาราง');if(await saveLeave({id:uid(),teacher:tid,type:v,from:date,to:date,days:d.dow,note:''}))closeModal()};
   const sc=document.getElementById('stclr');if(sc)sc.onclick=async()=>{
-    if(st.from===st.to){if(await delLeave(st.id))closeModal()}else{closeModal();leaveForm(st)}}}
+    ensureFrozen(mk,'แก้ไขตาราง');if(st.from===st.to){if(await delLeave(st.id))closeModal()}else{closeModal();leaveForm(st)}}}
 
 function loginBox(){openModal(`<div class="mh"><h3>เข้าสู่ระบบเพื่อแก้ไข</h3><span class="sp"></span><button class="icon-btn" data-act="mclose">${ICON.x}</button></div>
-  <div class="mb"><label class="f">รหัสผ่าน (Admin หรือ ผู้บันทึก)<input type="password" id="pinin" autocomplete="current-password"></label><div class="small muted" style="margin-top:8px">ผู้ที่อีเมลอยู่ในรายชื่อ admins/editors ในแท็บ ตั้งค่า ไม่ต้องใส่รหัส</div></div>
+  <div class="mb"><label class="f">รหัสผ่าน (Admin หรือ ผู้บันทึก)<input type="password" id="pinin" autocomplete="current-password"></label><label class="row small" style="margin-top:10px"><input type="checkbox" id="pinrem"> จดจำการเข้าสู่ระบบในเครื่องนี้ (ไม่ควรเลือกถ้าเป็นเครื่องส่วนกลาง)</label></div>
   <div class="mf"><button class="btn" data-act="mclose">ยกเลิก</button><button class="btn pri" id="pinok">เข้าสู่ระบบ</button></div>`);
-  const go2=async()=>{const p=document.getElementById('pinin').value.trim();if(!p)return;try{const r=await gs('apiLogin',p);if(r==='viewer'){toast('รหัสไม่ถูกต้อง',1);return}PIN=p;try{sessionStorage.setItem('enpin',p)}catch(e){}closeModal();await reload();toast(r==='admin'?'เข้าสู่ระบบ Admin แล้ว':'เข้าสู่ระบบผู้บันทึกแล้ว')}catch(e){toast('เข้าสู่ระบบไม่สำเร็จ',1)}};
+  const go2=async()=>{const p=document.getElementById('pinin').value.trim();if(!p)return;try{const r=await gs('apiLogin',p);if(r==='viewer'){toast('รหัสไม่ถูกต้อง',1);return}PIN=p;try{sessionStorage.setItem('enpin',p);if(document.getElementById('pinrem').checked)localStorage.setItem('enpin_r',p)}catch(e){}V.needLogin=false;closeModal();await reload();toast(r==='admin'?'เข้าสู่ระบบ Admin แล้ว':'เข้าสู่ระบบผู้บันทึกแล้ว')}catch(e){toast('เข้าสู่ระบบไม่สำเร็จ',1)}};
   document.getElementById('pinok').onclick=go2;document.getElementById('pinin').onkeydown=e=>{if(e.key==='Enter')go2()};setTimeout(()=>document.getElementById('pinin').focus(),50)}
 
 
@@ -697,8 +802,8 @@ const PF_BASE=`*{box-sizing:border-box}html,body{margin:0}body{font-family:'IBM 
 .note{margin-top:12px;border:1px solid #e5e7eb;background:#f8fafc;border-radius:10px;padding:8px 14px;font-size:11.5px;line-height:1.65;color:#334155;break-inside:avoid}.note b{color:#1e3a8a}
 @media screen{body{padding:12mm;background:#e5e7eb}.page{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.12);padding:10mm;margin:0 auto 14px;max-width:297mm}}
 @media print{.bar{display:none}.page{padding:0}.pb{break-before:page}}`;
-function pfDoc(title,orient,css,body){return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${esc(title)}</title>${PF_LINK}<style>@page{size:A4 ${orient};margin:10mm}${PF_BASE}${css}</style></head><body>
-<div class="bar"><span style="flex:1">${esc(title)} · A4 ${orient==='landscape'?'แนวนอน':'แนวตั้ง'}</span><button onclick="window.print()">พิมพ์ / บันทึก PDF</button></div>${body}
+function pfDoc(title,orient,css,body){return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${esc(title)}</title>${PF_LINK}<style>@page{size:A4${orient==='auto'?'':' '+orient};margin:10mm}${PF_BASE}${css}</style></head><body class="o-${orient}">
+<div class="bar"><span style="flex:1">${esc(title)} · A4 ${orient==='landscape'?'แนวนอน':orient==='portrait'?'แนวตั้ง':'(เลือกแนวกระดาษในหน้าต่างพิมพ์ → เค้าโครง)'}</span><button onclick="window.print()">พิมพ์ / บันทึก PDF</button></div>${body}
 <script>document.fonts&&document.fonts.ready.then(function(){setTimeout(function(){try{window.print()}catch(e){}},300)})<\/script></body></html>`}
 
 /* ---------- ตาราง OPD สำหรับติดหลังห้องตรวจ ---------- */
@@ -712,7 +817,7 @@ table.o{width:100%;border-collapse:collapse;font-size:11.5px}table.o td{padding:
 .rm{width:52px;text-align:center}.rb{display:inline-block;min-width:40px;font-family:Prompt,sans-serif;font-weight:600;font-size:13px;border-radius:6px;padding:1px 6px}
 .mon .rb{background:#e8eefc;color:#1d4ed8}.thu .rb{background:#e2f5f1;color:#0f766e}
 .tn{width:36%;font-weight:500;color:#334155}.dn{font-weight:600;color:#0f172a}.dn small{font-weight:400;color:#64748b;font-size:10.5px}.dn .sep{color:#cbd5e1;padding:0 3px}
-.st{display:inline-block;background:#fdecec;color:#b91c1c;font-weight:600;border-radius:999px;padding:0 9px;font-size:11px}.st.r{background:#fff4df;color:#b45309}.mt{color:#cbd5e1}
+.st{display:inline-block;background:#fdecec;color:#b91c1c;font-weight:600;border-radius:999px;padding:0 9px;font-size:11px}.cl{display:inline-block;background:#eef2ff;color:#4338ca;font-weight:600;border-radius:999px;padding:0 9px;font-size:11px}.st.r{background:#fff4df;color:#b45309}.mt{color:#cbd5e1}
 .hol{padding:28px 10px;text-align:center;background:#fff4ec;color:#c2410c}.hol b{display:block;font-family:Prompt,sans-serif;font-weight:600;font-size:18px}
 h2{font-family:Prompt,sans-serif;font-weight:600;font-size:17px;color:#1e3a8a;margin:0 0 4px}.h2s{font-size:12px;color:#64748b;margin-bottom:8px}
 table.p{width:100%;border-collapse:separate;border-spacing:0;font-size:11.5px;table-layout:fixed}table.p th{background:#1e3a8a;color:#fff;font-weight:600;padding:5px 2px;font-size:11px;text-align:center}
@@ -729,6 +834,7 @@ td.hc{background:#fff4ec!important;color:#ea580c;font-size:10px}.dot{color:#d1d5
       let el;if(r.status)el=`<span class="st ${r.status==='ราชการ'||r.status==='ประชุม'?'r':''}">${esc(r.status)}</span>`;
       else if(r.ids.length||r.text){const g={},ord=[];r.ids.map(EBY).filter(Boolean).forEach(e=>{const k=e.tag||'';if(!(k in g)){g[k]=[];ord.push(k)}g[k].push(shortName(e))});
         el='<span class="dn">'+ord.map(k=>esc(g[k].join(', '))+(k?` <small>(${esc(k)})</small>`:'')).join('<span class="sep">|</span>')+(r.text?(ord.length?'<span class="sep">|</span>':'')+esc(r.text):'')+'</span>'}
+      else if(r.clinic)el=`<span class="cl">${esc(r.clinic.label||'คลินิกพิเศษ')}</span>`;
       else el='<span class="mt">—</span>';
       return `<tr><td class="rm"><span class="rb">${esc(r.t[dow].room)}</span></td><td class="tn">${esc(r.t.full)}</td><td>${el}</td></tr>`}).join('')}</table></div>`};
   const weeks=W2.map(w=>`<div class="wk">${card(w.mon,'mon')}${card(w.thu,'thu')}</div>`).join('');
@@ -746,16 +852,20 @@ function signForm(){openModal(`<div class="mh"><h3>ใบลงชื่อแ�
   <div class="mb">
    <label class="row small"><input type="checkbox" id="sgs" checked> รวม นศพ.</label>
    <label class="row small"><input type="checkbox" id="sgr"> รวม R2 Med วนนิวโร</label>
+   <div class="f" style="margin-top:12px"><span>แนวกระดาษ</span>
+    <div class="seg" id="sgo_or" style="align-self:flex-start">${[['landscape','แนวนอน'],['portrait','แนวตั้ง'],['auto','เลือกตอนพิมพ์']].map(([v,l])=>`<button type="button" data-v="${v}" class="${signOrient()===v?'on':''}">${l}</button>`).join('')}</div></div>
    ${canWrite?'':'<div class="alert warn" style="margin-top:8px">ยังไม่ได้เข้าสู่ระบบ — ช่องเบอร์โทรจะว่าง</div>'}</div>
   <div class="mf"><button class="btn" data-act="mclose">ยกเลิก</button><button class="btn pri" id="sgo">เปิดเพื่อพิมพ์</button></div>`);
-  document.getElementById('sgo').onclick=()=>{const o={stu:document.getElementById('sgs').checked,rot:document.getElementById('sgr').checked};closeModal();openPrint(signHtml(V.mk,o))}}
+  document.getElementById('sgo_or').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;try{localStorage.setItem('en_sign_or',b.dataset.v)}catch(e){}document.querySelectorAll('#sgo_or button').forEach(x=>x.classList.toggle('on',x===b))};
+  document.getElementById('sgo').onclick=()=>{const o={stu:document.getElementById('sgs').checked,rot:document.getElementById('sgr').checked,orient:signOrient()};closeModal();openPrint(signHtml(V.mk,o))}}
+function signOrient(){try{return localStorage.getItem('en_sign_or')||'landscape'}catch(e){return 'landscape'}}
 function fmtShortRange(a,b){const A=parse(a),B=parse(b),m=d=>TH_M[d.getMonth()],y=d=>yy(d.getFullYear());
   if(A.getFullYear()===B.getFullYear()&&A.getMonth()===B.getMonth())return `${A.getDate()}-${B.getDate()} ${m(A)}${y(A)}`;
   if(A.getFullYear()===B.getFullYear())return `${A.getDate()} ${m(A)}-${B.getDate()} ${m(B)}${y(B)}`;
   return `${A.getDate()} ${m(A)}${y(A)}-${B.getDate()} ${m(B)}${y(B)}`}
 function signHtml(mk,o){
   const L=S.electives.filter(e=>overlapsMonth(e,mk)&&(o.stu||e.cat!=='student')&&(o.rot||e.cat!=='medrot')).sort((a,b)=>a.start.localeCompare(b.start)||a.name.localeCompare(b.name,'th'));
-  const blank=Math.max(2,12-L.length);const rules=cfg().rules||[];
+  const blank=Math.max(2,(o.orient==='portrait'?18:12)-L.length);const rules=cfg().rules||[];
   const css=`table.s{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px}
 table.s th{background:#1e3a8a;color:#fff;font-family:Prompt,sans-serif;font-weight:500;font-size:13.5px;padding:8px 8px;text-align:center}
 table.s th:first-child{border-top-left-radius:10px}table.s th:last-child{border-top-right-radius:10px}
@@ -770,7 +880,9 @@ ${L.map(e=>`<tr><td class="dt">${esc(fmtShortRange(e.start,e.end))}</td><td clas
 ${Array.from({length:blank},()=>'<tr><td></td><td></td><td></td><td></td><td class="sg"></td><td></td></tr>').join('')}</tbody></table>
 <div class="ft"><span class="cnt">รวม ${L.length} คน</span><span>ผู้ตรวจสอบ ..................................................... วันที่ ........../........../..........</span></div>
 ${rules.length?`<div class="note"><b>กติกาการรับ Elective</b><br>${rules.map(esc).join('<br>')}</div>`:''}</div>`;
-  return pfDoc(`ใบลงชื่อ Elective ${mkLabel(mk)}`,'landscape',css,body)}
+  const pcss=`.o-portrait table.s{font-size:11.5px}.o-portrait table.s th{font-size:12px;padding:7px 5px}.o-portrait table.s td{padding:5px 6px;height:34px}.o-portrait .hd h1{font-size:19px}
+@media print{.o-auto table.s{font-size:12px}}`;
+  return pfDoc(`ใบลงชื่อ Elective ${mkLabel(mk)}`,o.orient||'landscape',css+pcss,body)}
 
 function shareLink(){try{if(window.__EXEC_URL__&&window.__EXEC_URL__.indexOf('http')===0)return window.__EXEC_URL__+'?view=opd';return location.origin+location.pathname+'?view=opd'}catch(e){return '?view=opd'}}
 function shareBox(){const u=shareLink();openModal(`<div class="mh"><h3>ลิงก์ส่งอาจารย์ (เฉพาะตาราง OPD)</h3><span class="sp"></span><button class="icon-btn" data-act="mclose">${ICON.x}</button></div>
@@ -787,7 +899,7 @@ function openPrint(html){let w=null;try{w=window.open('','_blank')}catch(e){}
   document.getElementById('pfp').onclick=()=>{try{f.contentWindow.print()}catch(e){toast('พิมพ์ไม่ได้ — ใช้ปุ่ม “สร้างแท็บใน Sheets” แทน',1)}}}
 function opdAoa(mk){const R=computeMonth(mk);const W2=weeksOf(R.days);const aoa=[[`ตารางแพทย์ Elective ลงตรวจ OPD ประจำเดือน${mkLabel(mk)}`]];
   W2.forEach(w=>{aoa.push([]);
-    const side=(d,dow)=>{if(!d)return[['','',''],['','','']];const dt=parse(d.date);const h=[[`รายชื่อแพทย์ลงตรวจ OPD ${DOWF[dow]}ที่ ${dt.getDate()} ${TH_M[dt.getMonth()]} ${dt.getFullYear()+543}`,'',''],['ห้อง','ชื่ออาจารย์','ชื่อแพทย์']];if(d.holiday)return h.concat([['','วันหยุดราชการ',d.holiday]]);return h.concat(d.rows.map(r=>[r.t[dow].room,r.t.full,r.status||(cellText(r.ids)+(r.text?(r.ids.length?', ':'')+r.text:''))]))};
+    const side=(d,dow)=>{if(!d)return[['','',''],['','','']];const dt=parse(d.date);const h=[[`รายชื่อแพทย์ลงตรวจ OPD ${DOWF[dow]}ที่ ${dt.getDate()} ${TH_M[dt.getMonth()]} ${dt.getFullYear()+543}`,'',''],['ห้อง','ชื่ออาจารย์','ชื่อแพทย์']];if(d.holiday)return h.concat([['','วันหยุดราชการ',d.holiday]]);return h.concat(d.rows.map(r=>[r.t[dow].room,r.t.full,r.status||(cellText(r.ids)+(r.text?(r.ids.length?', ':'')+r.text:''))||(r.clinic?(r.clinic.label||'คลินิกพิเศษ'):'')]))};
     const a=side(w.mon,'mon'),b=side(w.thu,'thu');for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]||['','',''],y=b[i]||['','',''];aoa.push([...x,'',...y])}});
   aoa.push([]);(cfg().rules||[]).forEach(r=>aoa.push([r]));return aoa}
 async function exportSheet(mk){if(!canWrite){toast('ต้องเข้าสู่ระบบก่อน',1);return}toast('กำลังสร้างแท็บใน Google Sheets...');
@@ -802,7 +914,7 @@ document.addEventListener('click',async ev=>{const a=ev.target.closest('[data-ac
    case'mprev':V.mk=addM(V.mk,-1);V.hl=null;render();break;
    case'mnext':V.mk=addM(V.mk,1);V.hl=null;render();break;
    case'filt':V.filter=a.dataset.f;render();break;
-   case'mclose':closeModal();break;
+   case'mclose':if(document.querySelector('#mbox form'))clearDraft();closeModal();break;
    case'eadd':electiveForm(a.dataset.cat?{cat:a.dataset.cat,inst_type:'internal',tag:'gen med',institute:'ภ.อายุรศาสตร์ รามาฯ',position:'แพทย์ประจำบ้าน R2',note:'R2 Med วนนิวโร'}:null,true);break;
    case'eedit':ev.stopPropagation();closeModal();electiveForm(EBY(a.dataset.id),false);break;
    case'eview':viewElective(a.dataset.id);break;
@@ -812,17 +924,21 @@ document.addEventListener('click',async ev=>{const a=ev.target.closest('[data-ac
    case'ladd':leaveForm(null);break;
    case'ledit':leaveForm(S.leaves.find(l=>l.id===a.dataset.id));break;
    case'ldel':{const l=S.leaves.find(x=>x.id===a.dataset.id);if(l)confirmBox(`ลบรายการ ${esc(l.type)} ของ ${esc((TBY(l.teacher)||{}).short||'')}?`,'ลบ',()=>delLeave(l.id));break}
-   case'lockm':{const R=computeMonth(V.mk);const snap={};R.days.forEach(d=>{if(!d.rows)return;snap[d.date]={};d.rows.forEach(r=>{if(!r.manual)snap[d.date][r.t.id]=r.ids})});
-     const D=clone(S.opd[V.mk]||{cells:{}});D.locked=true;D.snap=snap;D.lockedAt=new Date().toISOString();await saveOpd(V.mk,D,'ล็อกตารางเดือนนี้แล้ว — การเพิ่มรายชื่อใหม่จะไม่เปลี่ยนตาราง');break}
+   case'lockm':{const D=frozenDoc(V.mk);D.autoLocked=false;await saveOpd(V.mk,D,'ล็อกตารางเดือนนี้แล้ว — ตารางจะไม่ขยับเอง');break}
    case'unlock':confirmBox('ปลดล็อกแล้วระบบจะจัดตารางอัตโนมัติใหม่ (ช่องที่จัดเองยังคงอยู่) ต้องการปลดล็อก?','ปลดล็อก',async()=>{const D=clone(S.opd[V.mk]||{});D.locked=false;delete D.snap;await saveOpd(V.mk,D,'ปลดล็อกแล้ว')});break;
-   case'print':openPrint(printHtml(V.mk));break;
+   case'print':ensureFrozen(V.mk,'พิมพ์/ส่งตาราง');openPrint(printHtml(V.mk));break;
    case'opdmode':V.opdMode=a.dataset.m;render();break;
-   case'sharelink':shareBox();break;
+   case'undo':undo();break;
+   case'redo':redo();break;
+   case'inline':flushInline();V.inline=!V.inline;render();break;
+   case'draftopen':{const d=getDraft();if(!d)break;if(d.kind==='elective'){go('list');electiveForm(d.data,d.isNew)}else leaveForm(d.data);break}
+   case'draftdrop':clearDraft();render();break;
+   case'sharelink':ensureFrozen(V.mk,'ส่งลิงก์อาจารย์');shareBox();break;
    case'signsheet':signForm();break;
    case'login':loginBox();break;
-   case'logout':PIN='';try{sessionStorage.removeItem('enpin')}catch(e){}reload();break;
+   case'logout':PIN='';try{sessionStorage.removeItem('enpin');localStorage.removeItem('enpin_r')}catch(e){}HU.length=0;HR.length=0;reload();break;
    case'refresh':reload(true).then(()=>toast('โหลดข้อมูลล่าสุดแล้ว'));break;
-   case'xlsOpd':await exportSheet(V.mk);break;
+   case'xlsOpd':ensureFrozen(V.mk,'ส่งตาราง');await exportSheet(V.mk);break;
    case'denEdit':{const{dow,t,m}=a.dataset;const cur=((S.dens[dow]||{})[t]||{})[m]||'';
      openModal(`<div class="mh"><h3>เด้น ${dow==='mon'?'วันจันทร์':'วันพฤหัส'} · ${esc((TBY(t)||{}).short||t)} · ${esc(mkLabel(m))}</h3></div><div class="mb"><label class="f">ชื่อเด้น (พิมพ์ X = ช่องดำ / ไม่มีเด้น)<input id="denv" value="${esc(cur)}"></label><div class="row" style="margin-top:8px"><button class="btn sm" id="denX">ตั้งเป็นช่องดำ (X)</button><button class="btn sm" id="denC">ล้างช่อง</button></div></div><div class="mf"><button class="btn" data-act="mclose">ยกเลิก</button><button class="btn pri" id="denS">บันทึก</button></div>`);
      document.getElementById('denX').onclick=()=>document.getElementById('denv').value='X';document.getElementById('denC').onclick=()=>document.getElementById('denv').value='';
@@ -836,11 +952,16 @@ document.addEventListener('click',async ev=>{const a=ev.target.closest('[data-ac
    case'tadd':{const T=readTeachers();T.push({id:uid(),short:'อ.',full:'อ.',mon:{on:true,room:'',order:50,block:[]},thu:{on:true,room:'',order:50,block:[]},note:''});S.teachers=T;render();break}
    case'tdel':{const T=readTeachers();T.splice(+a.dataset.i,1);S.teachers=T;render();toast('กด “บันทึกรายชื่ออาจารย์” เพื่อยืนยัน');break}
    case'tsave':await saveStore('teachers',{items:readTeachers()},'บันทึกรายชื่ออาจารย์แล้ว');break;
+   case'cadd':{const C=readClinics();C.push({id:uid(),teacher:(S.teachers.find(t=>t.id==='pichet')||S.teachers[0]||{}).id,days:'mon',weeks:[],label:'',from:'',to:''});S.clinics=C;render();break}
+   case'cdel':{const C=readClinics();C.splice(+a.dataset.i,1);S.clinics=C;render();toast('กด “บันทึกคลินิกพิเศษ” เพื่อยืนยัน');break}
+   case'csave2':{const C=readClinics().filter(k=>k.teacher);await saveStore('clinics',{items:C},'บันทึกคลินิกพิเศษแล้ว');break}
   }});
 document.addEventListener('change',ev=>{const a=ev.target.closest('[data-act]');if(!a)return;
   if(a.dataset.act==='mset'){V.mk=a.value;V.hl=null;render()}
   if(a.dataset.act==='hlsel'){V.hl=a.value||null;render()}
   if(a.dataset.act==='tfsel'){V.tf=a.value;render()}});
+function readClinics(){const C=clone(S.clinics||[]);document.querySelectorAll('#ctable tbody tr[data-i]').forEach(tr=>{const k=C[+tr.dataset.i];if(!k)return;
+  tr.querySelectorAll('[data-k]').forEach(inp=>{let v=inp.value;if(inp.dataset.k==='weeks')v=String(v).split(/[ ,]+/).map(Number).filter(n=>n>=1&&n<=5);k[inp.dataset.k]=v})});return C}
 function readTeachers(){const T=clone(S.teachers);document.querySelectorAll('#ttable tbody tr').forEach(tr=>{const t=T[+tr.dataset.i];if(!t)return;
   tr.querySelectorAll('[data-k]').forEach(inp=>{const k=inp.dataset.k;let v=inp.type==='checkbox'?inp.checked:inp.value;
     if(k.endsWith('.block'))v=String(v).split(/[ ,]+/).map(Number).filter(n=>n>=1&&n<=5);if(k.endsWith('.order'))v=+v||99;if(k==='fix')v=String(v).split(/\s*,\s*/).map(s=>s.trim()).filter(Boolean);if(k==='cap')v=+v>0?+v:0;
@@ -853,7 +974,10 @@ qi.addEventListener('input',()=>{const s=qi.value.trim().toLowerCase();if(!s){qr
   qr.innerHTML=hits.length?hits.map(e=>`<div class="it" data-q="${e.id}"><div><b>${esc(e.name)}</b><br><small>${esc(e.position)} · ${esc(e.institute)}</small></div><div style="text-align:right"><span class="chip c-doc">${esc(fmtRange(e.start,e.end))}</span><br>${instChip(e)}</div></div>`).join(''):'<div class="it"><small>ไม่พบรายชื่อ</small></div>';qr.classList.remove('hidden')});
 qr.addEventListener('click',ev=>{const it=ev.target.closest('[data-q]');if(!it)return;const e=EBY(it.dataset.q);qr.classList.add('hidden');qi.value='';if(!e)return;V.mk=overlapsMonth(e,V.mk)?V.mk:mkOf(e.start);viewElective(e.id)});
 document.addEventListener('click',ev=>{if(!ev.target.closest('.search'))qr.classList.add('hidden')});
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){closeModal();qr.classList.add('hidden')}});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){if(!document.querySelector('#mbox form'))closeModal();qr.classList.add('hidden')}
+  const typing=ev.target.closest&&ev.target.closest('input,textarea,select');
+  if((ev.ctrlKey||ev.metaKey)&&!typing&&canWrite){const k=ev.key.toLowerCase();
+    if(k==='z'&&!ev.shiftKey){ev.preventDefault();undo()}else if(k==='y'||(k==='z'&&ev.shiftKey)){ev.preventDefault();redo()}}});
 
 boot();
 
