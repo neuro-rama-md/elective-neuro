@@ -376,7 +376,7 @@ function toast(msg,err,act){const t=document.createElement('div');t.className='t
   document.getElementById('toast').appendChild(t);setTimeout(()=>t.remove(),act?6000:3200)}
 let PIN='';try{PIN=sessionStorage.getItem('enpin')||localStorage.getItem('enpin_r')||''}catch(e){}
 /* ======= ตั้งค่า: วาง URL เว็บแอปของ Apps Script (ลงท้ายด้วย /exec) ======= */
-const API_URL='https://script.google.com/macros/s/AKfycby5rzBi4EbhtWTbO2w6dyLWQdVC_U3e1B_aGaS06RHfrD8g7Lem5sxumEgqa0qNl3MbrA/exec';
+const API_URL='https://script.google.com/macros/s/AKfycbyzj9I0uhGYm4jyV3lZQso16SjTUC104NrqDQXQnVp8NHZPP6q6vz-IFTafvzT7DAsIuw/exec';
 function gs(fn,...args){
   if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL)&&!window.__TEST_API__)return Promise.reject(new Error('ยังไม่ได้ใส่ API_URL ในไฟล์ index.html'));
   return fetch(window.__TEST_API__||API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args}),redirect:'follow'})
@@ -633,7 +633,7 @@ function vRules(){const c=cfg();const ro=isAdmin?'':'disabled';
   <div class="section-h" style="margin-top:18px"><h2>อาจารย์ ห้องตรวจ และวันงดรับ</h2><span class="sp"></span>${isAdmin?`<button class="btn" data-act="tadd">${ICON.plus} เพิ่มอาจารย์</button><button class="btn pri" data-act="tsave">บันทึกรายชื่ออาจารย์</button>`:''}</div>
   <div class="tw" id="ttable"><table class="t"><thead><tr><th>อาจารย์</th><th>วันจันทร์ (ห้อง · ลำดับ · งดสัปดาห์ที่)</th><th>วันพฤหัสบดี (ห้อง · ลำดับ · งดสัปดาห์ที่)</th><th>หน่วยประจำ (fix) · รับสูงสุด</th><th>หมายเหตุ</th>${isAdmin?'<th></th>':''}</tr></thead><tbody>${tRows}</tbody></table></div>
   <div class="note" style="margin-top:10px">“งดสัปดาห์ที่” = สัปดาห์ของเดือนที่อาจารย์งดรับ Elective เช่น อ.พิรดา จันทร์ = 1, พฤหัส = 3 · อ.พิเชฐ จันทร์ = 1,2 (Botox, DBS)<br>“หน่วยประจำ (fix)” = ระบบจัดแพทย์หน่วยนั้นให้อาจารย์ท่านนี้ก่อนเสมอ (พิมพ์ให้ตรงกับช่อง หน่วยในตาราง OPD เช่น femmed, gen med) · “รับสูงสุด” = จำนวนแพทย์ต่อครั้ง (เว้นว่าง = ค่ากลาง)<br>ระบบจะเลี่ยงไม่ให้แพทย์อยู่กับอาจารย์ท่านเดิมซ้ำกับสัปดาห์ที่แล้ว ยกเว้นไม่มีห้องอื่นว่าง</div>
-  <div class="section-h" style="margin-top:22px"><h2>คลินิกพิเศษ / ช่วงที่ไม่จัดแพทย์ Elective</h2><span class="sp"></span>${isAdmin?`<button class="btn" data-act="cadd">${ICON.plus} เพิ่มคลินิก</button><button class="btn pri" data-act="csave2">บันทึกคลินิกพิเศษ</button>`:''}</div>
+  <div class="section-h" style="margin-top:22px"><h2>คลินิกพิเศษ / ช่วงที่ไม่จัดแพทย์ Elective</h2><span class="sp"></span>${isAdmin?`<button class="btn" data-act="cbulk">${ICON.plus} เพิ่มหลายวัน (วางวันที่จากอาจารย์)</button><button class="btn" data-act="cadd">${ICON.plus} เพิ่มคลินิก</button><button class="btn pri" data-act="csave2">บันทึกคลินิกพิเศษ</button>`:''}</div>
   <div class="note" style="margin-bottom:8px">อาจารย์ออกตรวจตามปกติ แต่ช่วงนี้<b>ไม่จัดแพทย์ Elective</b> เช่น คลินิก Botox, DBS, ปิดคลินิก · ตาราง OPD จะแสดงชื่อคลินิกแทน · “สัปดาห์ที่” เว้นว่าง = ทุกสัปดาห์ · “ตั้งแต่/ถึง” เว้นว่าง = ใช้ตลอด</div>
   <div class="tw" id="ctable"><table class="t"><thead><tr><th>อาจารย์</th><th>วัน</th><th>สัปดาห์ที่ของเดือน</th><th>ชื่อคลินิก / เหตุผล</th><th>ตั้งแต่</th><th>ถึง</th>${isAdmin?'<th></th>':''}</tr></thead><tbody>
   ${(S.clinics||[]).map((k,i)=>`<tr data-i="${i}">
@@ -952,6 +952,7 @@ document.addEventListener('click',async ev=>{const a=ev.target.closest('[data-ac
    case'tadd':{const T=readTeachers();T.push({id:uid(),short:'อ.',full:'อ.',mon:{on:true,room:'',order:50,block:[]},thu:{on:true,room:'',order:50,block:[]},note:''});S.teachers=T;render();break}
    case'tdel':{const T=readTeachers();T.splice(+a.dataset.i,1);S.teachers=T;render();toast('กด “บันทึกรายชื่ออาจารย์” เพื่อยืนยัน');break}
    case'tsave':await saveStore('teachers',{items:readTeachers()},'บันทึกรายชื่ออาจารย์แล้ว');break;
+   case'cbulk':clinicBulkForm();break;
    case'cadd':{const C=readClinics();C.push({id:uid(),teacher:(S.teachers.find(t=>t.id==='pichet')||S.teachers[0]||{}).id,days:'mon',weeks:[],label:'',from:'',to:''});S.clinics=C;render();break}
    case'cdel':{const C=readClinics();C.splice(+a.dataset.i,1);S.clinics=C;render();toast('กด “บันทึกคลินิกพิเศษ” เพื่อยืนยัน');break}
    case'csave2':{const C=readClinics().filter(k=>k.teacher);await saveStore('clinics',{items:C},'บันทึกคลินิกพิเศษแล้ว');break}
@@ -960,6 +961,42 @@ document.addEventListener('change',ev=>{const a=ev.target.closest('[data-act]');
   if(a.dataset.act==='mset'){V.mk=a.value;V.hl=null;render()}
   if(a.dataset.act==='hlsel'){V.hl=a.value||null;render()}
   if(a.dataset.act==='tfsel'){V.tf=a.value;render()}});
+
+/* ---------- เพิ่มคลินิกหลายวันพร้อมกัน: วางวันที่ตามที่อาจารย์ส่งมา ---------- */
+const THM={'มค':1,'กพ':2,'มีค':3,'เมย':4,'พค':5,'มิย':6,'กค':7,'สค':8,'กย':9,'ตค':10,'พย':11,'ธค':12};
+function parseThaiDates(txt){let year=null;const out=[],bad=[];
+  txt.split(/\n|,/).map(s=>s.trim()).filter(Boolean).forEach(line=>{
+    const y=line.match(/^(25\d\d|20\d\d)$/);if(y){year=+y[1];return}
+    const m=line.replace(/\./g,'').match(/^(\d{1,2})\s*([ก-๙]+)\s*(\d{2,4})?\s*(?:\((.*)\))?/);
+    if(!m||!THM[m[2]]){bad.push(line);return}
+    let yr=m[3]?+m[3]:year;if(!yr){bad.push(line+' (ไม่มีปี)');return}
+    if(yr<100)yr+=2500;if(yr>2400)yr-=543;
+    const d=iso(yr,THM[m[2]],+m[1]);const dt=parse(d);
+    if(dt.getMonth()+1!==THM[m[2]]){bad.push(line);return}
+    out.push({date:d,note:(m[4]||'').trim()})});
+  return{out,bad}}
+function clinicBulkForm(){
+  openModal(`<div class="mh"><h3>เพิ่มคลินิกพิเศษหลายวันพร้อมกัน</h3><span class="sp"></span><button class="icon-btn" data-act="mclose">${ICON.x}</button></div>
+  <div class="mb"><form id="cbf" class="fg" onsubmit="return false">
+   <div class="f full"><span>อาจารย์ (เลือกได้หลายท่าน)</span><div class="row" style="gap:12px">${S.teachers.map(t=>`<label class="row small" style="gap:4px"><input type="checkbox" name="t" value="${t.id}" ${t.id==='pichet'||t.id==='thananan'?'checked':''}> ${esc(t.short)}</label>`).join('')}</div></div>
+   <label class="f full">ชื่อคลินิก<input name="label" value="คลินิก Botox"></label>
+   <label class="f full">วางวันที่ตามที่อาจารย์ส่งมา (บรรทัดละ 1 วัน ใส่ปี พ.ศ. ไว้บรรทัดแรก)<textarea name="txt" rows="9" placeholder="2570&#10;4 มค&#10;1 กพ&#10;22 มีค (แทน เมย)"></textarea></label>
+  </form><div id="cbprev" style="margin-top:10px"></div></div>
+  <div class="mf"><button class="btn" data-act="mclose">ยกเลิก</button><button class="btn pri" id="cbok" disabled>เพิ่มทั้งหมด</button></div>`);
+  const f=document.getElementById('cbf');
+  const run=()=>{const fd=new FormData(f);const ts=fd.getAll('t');const{out,bad}=parseThaiDates(fd.get('txt')||'');
+    const DN=['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
+    document.getElementById('cbprev').innerHTML=(out.length?`<div class="alert ok"><b>พบ ${out.length} วัน</b> × ${ts.length} อาจารย์ = ${out.length*ts.length} รายการ<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">${out.map(o=>{const w=parse(o.date).getDay();return `<span class="chip ${w===1?'c-mon':w===4?'c-thu':'c-bad'}">${DN[w]} ${esc(fmtD(o.date))}${o.note?' · '+esc(o.note):''}</span>`}).join('')}</div>${out.some(o=>![1,4].includes(parse(o.date).getDay()))?'<div class="small" style="color:var(--bad);margin-top:6px">มีบางวันไม่ใช่วันจันทร์/พฤหัส (ไม่มี OPD) — ตรวจสอบอีกครั้ง</div>':''}</div>`:'')+
+      (bad.length?`<div class="alert bad">อ่านไม่ออก: ${bad.map(esc).join(', ')}</div>`:'');
+    document.getElementById('cbok').disabled=!(out.length&&ts.length);return{out,ts,label:(fd.get('label')||'').trim()||'คลินิกพิเศษ'}};
+  f.addEventListener('input',run);f.addEventListener('change',run);
+  document.getElementById('cbok').onclick=async()=>{const{out,ts,label}=run();const C=clone(S.clinics||[]);let n=0;
+    ts.forEach(tid=>out.forEach(o=>{const w=parse(o.date).getDay();const lab=label+(o.note?` (${o.note})`:'');
+      if(C.some(k=>k.teacher===tid&&k.from===o.date&&k.to===o.date&&k.label===lab))return;
+      C.push({id:uid(),teacher:tid,days:w===4?'thu':w===1?'mon':'both',weeks:[],label:lab,from:o.date,to:o.date});n++}));
+    clearDraft();closeModal();await saveStore('clinics',{items:C},`เพิ่มคลินิกพิเศษ ${n} รายการแล้ว`);rr()};
+  run()}
+
 function readClinics(){const C=clone(S.clinics||[]);document.querySelectorAll('#ctable tbody tr[data-i]').forEach(tr=>{const k=C[+tr.dataset.i];if(!k)return;
   tr.querySelectorAll('[data-k]').forEach(inp=>{let v=inp.value;if(inp.dataset.k==='weeks')v=String(v).split(/[ ,]+/).map(Number).filter(n=>n>=1&&n<=5);k[inp.dataset.k]=v})});return C}
 function readTeachers(){const T=clone(S.teachers);document.querySelectorAll('#ttable tbody tr').forEach(tr=>{const t=T[+tr.dataset.i];if(!t)return;
