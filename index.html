@@ -376,7 +376,7 @@ function toast(msg,err,act){const t=document.createElement('div');t.className='t
   document.getElementById('toast').appendChild(t);setTimeout(()=>t.remove(),act?6000:3200)}
 let PIN='';try{PIN=sessionStorage.getItem('enpin')||localStorage.getItem('enpin_r')||''}catch(e){}
 /* ======= ตั้งค่า: วาง URL เว็บแอปของ Apps Script (ลงท้ายด้วย /exec) ======= */
-const API_URL='วาง_URL_เว็บแอป_ที่นี่';
+const API_URL='https://script.google.com/macros/s/AKfycby5rzBi4EbhtWTbO2w6dyLWQdVC_U3e1B_aGaS06RHfrD8g7Lem5sxumEgqa0qNl3MbrA/exec';
 function gs(fn,...args){
   if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL)&&!window.__TEST_API__)return Promise.reject(new Error('ยังไม่ได้ใส่ API_URL ในไฟล์ index.html'));
   return fetch(window.__TEST_API__||API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args}),redirect:'follow'})
