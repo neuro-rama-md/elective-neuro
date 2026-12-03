@@ -113,6 +113,12 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
 .dname{background:var(--priSoft);color:#1e3a8a;border-radius:8px;padding:2px 8px;font-weight:600;font-size:13px}
 .dname.hl{background:#fde047;color:#713f12;box-shadow:0 0 0 2px #facc15}
 .dname.man{outline:1px dashed #64748b}
+.dname[data-act]{cursor:pointer}.dname[data-act]:hover{background:#c7d7fe}
+.dname.shd{background:#ede9fe;color:#5b21b6}
+.mvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.mvb{text-align:left;border:1px solid var(--line,#e2e8f0);background:#fff;border-radius:10px;padding:8px 10px;cursor:pointer;font:inherit;min-height:56px}
+.mvb:hover:not([disabled]){border-color:#6366f1;background:#eef2ff}
+.mvb[disabled]{opacity:.5;cursor:not-allowed;background:#f8fafc}.mvb.cur{border-color:#2563eb;opacity:1;background:#eff6ff}
 .stx{font-weight:700;font-size:12.5px;padding:2px 8px;border-radius:8px;background:var(--badSoft)}
 .stx.r{background:var(--warnSoft);color:var(--warn)}
 .unas{padding:8px 14px;background:var(--warnSoft);color:#7c2d12;font-size:12.5px;border-top:1px solid #f9dca5}
@@ -226,6 +232,7 @@ label.f,div.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-w
 <main id="main"><div class="loading"><div class="spin"></div>กำลังโหลดข้อมูล...</div></main>
 <div id="modal" class="modal hidden"><div class="mbox" id="mbox"></div></div>
 <div id="toast"></div>
+<script src="config.js"></script>
 <script>
 'use strict';
 /* ================= utilities ================= */
@@ -316,7 +323,13 @@ function presentOn(e,d,dow){if(d<e.start||d>e.end)return false;if(inLeaveList(e.
 function opdDates(mk){const out=[];const[y,m]=mk.split('-').map(Number);const n=new Date(y,m,0).getDate();for(let i=1;i<=n;i++){const w=new Date(y,m-1,i).getDay();if(w===1||w===4)out.push({date:iso(y,m,i),dow:w===1?'mon':'thu'})}return out}
 
 const _cache={};
-function tagMatch(t,e){const f=(t.fix||[]).map(x=>String(x).trim().toLowerCase()).filter(Boolean);return f.length&&f.includes(String(e.tag||'').trim().toLowerCase())}
+const UA={fammed:'femmed',familymed:'femmed',familymedicine:'femmed','เวชศาสตร์ครอบครัว':'femmed',fm:'femmed',internalmed:'genmed',internalmedicine:'genmed','อายุรศาสตร์':'genmed',med:'genmed',im:'genmed'};
+const normU=s=>{const k=String(s||'').toLowerCase().replace(/[\s._\-\/]/g,'');return UA[k]||k};
+/* หน่วยของแพทย์: ใช้ช่อง "หน่วยใน OPD" ก่อน ถ้าว่างดูจากสถาบัน/ตำแหน่ง (เวชศาสตร์ครอบครัว → femmed, อายุรศาสตร์/R2 Med → gen med) */
+function unitOf(e){if(e.tag)return normU(e.tag);const s=(e.institute||'')+' '+(e.position||'');
+  if(/เวชศาสตร์ครอบครัว|fam(ily)?\s*med|fem\s*med/i.test(s))return 'femmed';
+  if(e.cat==='medrot'||/อายุรศาสตร์|gen\s*med|internal\s*med/i.test(s))return 'genmed';return ''}
+function tagMatch(t,e){const f=(t.fix||[]).map(normU).filter(Boolean);const u=unitOf(e);return !!(f.length&&u&&f.includes(u))}
 function capOf(t){const c=cfg();return t.cap>0?+t.cap:c.cap}
 /* คลินิกพิเศษ: ช่วงที่อาจารย์ออกตรวจแต่ไม่จัดแพทย์ Elective (เช่น Botox, DBS, ปิดคลินิก) */
 function clinicOf(t,dow,d){const nth=Math.ceil(parse(d).getDate()/7);
@@ -336,7 +349,8 @@ function computeMonth(mk){
     rows.forEach(r=>{const cl=cells[date+'|'+r.t.id];if(cl){r.manual=true;r.ids=(cl.ids||[]).filter(id=>EBY(id));r.text=cl.text||'';r.ids.forEach(i=>taken.add(i))}});
     // 2) เดือนที่ล็อกแล้ว: ใช้ตารางที่ล็อกไว้ แต่ถ้าอาจารย์ลา/งดรับภายหลัง แพทย์ในห้องนั้นจะถูกย้ายไปห้องอื่นอัตโนมัติ
     const snap=doc.locked&&doc.snap&&doc.snap[date];
-    if(snap){rows.forEach(r=>{if(r.manual||r.status||r.block)return;const ids=(snap[r.t.id]||[]).filter(id=>EBY(id)&&!taken.has(id)&&presentSet.has(id)).slice(0,capOf(r.t)+1);r.ids=ids;ids.forEach(i=>taken.add(i))})}
+    const fOK=id=>{const e=EBY(id);if(!e||!e.focus)return false;const fr=rows.find(x=>x.t.id===e.focus);return !!(fr&&!fr.status&&!fr.block&&!fr.manual)};
+    if(snap){rows.forEach(r=>{if(r.manual||r.status||r.block)return;const ids=(snap[r.t.id]||[]).filter(id=>EBY(id)&&!taken.has(id)&&presentSet.has(id)&&!(fOK(id)&&EBY(id).focus!==r.t.id)).slice(0,capOf(r.t)+1);r.ids=ids;ids.forEach(i=>taken.add(i))})}
     const rest=present.filter(e=>!taken.has(e.id));
     const unassigned=[];
     // 3) จัดอัตโนมัติสำหรับแพทย์ที่ยังไม่มีห้อง
@@ -344,7 +358,9 @@ function computeMonth(mk){
     let units=[];Object.values(g).forEach(arr=>{for(let i=0;i<arr.length;i+=2)units.push(arr.slice(i,i+2))});
     const avail=rows.filter(r=>!r.status&&!r.block&&!r.manual);
     const isFixUnit=u=>avail.some(r=>tagMatch(r.t,u[0]));
-    units.sort((a,b)=>((b[0].focus?2:0)+(isFixUnit(b)?1:0))-((a[0].focus?2:0)+(isFixUnit(a)?1:0)));
+    const wasFix=u=>u.some(e=>{const t=TBY(prevSame[e.id+'|'+dow]);return t&&tagMatch(t,e)}); // หมุนเวียน: ใครอยู่ห้องอาจารย์ fix เมื่อสัปดาห์ก่อน ให้คนอื่นก่อน
+    const pri=u=>(u[0].focus?3:0)+(isFixUnit(u)?(wasFix(u)?0.5:1):0);
+    units.sort((a,b)=>pri(b)-pri(a));
     const n=avail.length||1;
     const score=(r,u)=>{let s=0;u.forEach(e=>{
         s+=(pair[e.id+'|'+r.t.id]||0)*10;                       // เคยอยู่กับอาจารย์ท่านนี้แล้วในเดือนนี้
@@ -355,7 +371,7 @@ function computeMonth(mk){
     const best=list=>{let b=null,bs=1e9;list.forEach(r=>{const s=score(r,u0);if(s<bs){bs=s;b=r}});return b};
     let u0=null;
     for(let ui=0;ui<units.length;ui++){let u=units[ui];u0=u;let pick=null;const f=u[0].focus;
-      if(f)pick=avail.find(r=>r.t.id===f&&r.ids.length+u.length<=capOf(r.t)+(r.t.cap>0?0:1));
+      if(f)pick=avail.find(r=>r.t.id===f); // แพทย์ shadow อยู่กับอาจารย์ที่เลือกเสมอ (ทุกวันที่อาจารย์ออก OPD)
       if(!pick){const fx=avail.filter(r=>tagMatch(r.t,u[0])&&r.ids.length+u.length<=capOf(r.t));if(fx.length)pick=best(fx)}
       if(!pick&&u.length===2&&!avail.some(r=>r.ids.length+2<=capOf(r.t))){ // แยกคู่ ถ้าไม่มีห้องรับ 2 คน
         units.push([u[1]]);u=[u[0]];u0=u}
@@ -375,13 +391,29 @@ function toast(msg,err,act){const t=document.createElement('div');t.className='t
   if(act){const b=document.createElement('button');b.textContent=act.label;b.className='tsb';b.onclick=()=>{t.remove();act.fn()};t.appendChild(b)}
   document.getElementById('toast').appendChild(t);setTimeout(()=>t.remove(),act?6000:3200)}
 let PIN='';try{PIN=sessionStorage.getItem('enpin')||localStorage.getItem('enpin_r')||''}catch(e){}
-/* ======= ตั้งค่า: วาง URL เว็บแอปของ Apps Script (ลงท้ายด้วย /exec) ======= */
-const API_URL='https://script.google.com/macros/s/AKfycbyzj9I0uhGYm4jyV3lZQso16SjTUC104NrqDQXQnVp8NHZPP6q6vz-IFTafvzT7DAsIuw/exec';
-function gs(fn,...args){
-  if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL)&&!window.__TEST_API__)return Promise.reject(new Error('ยังไม่ได้ใส่ API_URL ในไฟล์ index.html'));
-  return fetch(window.__TEST_API__||API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args}),redirect:'follow'})
-    .then(r=>{if(!r.ok)throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ('+r.status+')');return r.json()})
-    .then(j=>{if(j.err)throw new Error(j.err);return j.ok})}
+/* ======= ตั้งค่าการเชื่อมต่อ =======
+   วิธีที่ง่ายที่สุด: สร้างไฟล์ config.js ไว้ข้าง index.html ใน GitHub (ทำครั้งเดียว) มีบรรทัดเดียว:
+     window.API_URL='https://script.google.com/macros/s/.../exec';
+   ต่อไปอัปเดตแค่ index.html ไม่ต้องแก้ URL อีก (ใส่ในบรรทัดล่างนี้แทนก็ได้) */
+const API_URL_IN_FILE='วาง_URL_เว็บแอป_ที่นี่';
+const okUrl=u=>/^https:\/\/script\.google\.com\/macros\/s\/[^\/]+\/exec$/.test(String(u||'').trim());
+function apiUrl(){if(window.__TEST_API__)return window.__TEST_API__;let ls='';try{ls=localStorage.getItem('en_api')||''}catch(e){}
+  return [window.API_URL,API_URL_IN_FILE,ls].map(x=>String(x||'').trim()).find(okUrl)||''}
+function apiSetup(){openModal(`<div class="mh"><h3>ตั้งค่าการเชื่อมต่อ Google Sheets</h3><span class="sp"></span><button class="icon-btn" data-act="mclose">${ICON.x}</button></div>
+  <div class="mb"><label class="f">URL เว็บแอป Apps Script (ลงท้ายด้วย /exec)<input id="apiin" class="in" value="${esc(apiUrl())}" placeholder="https://script.google.com/macros/s/.../exec"></label>
+  <div class="small muted" style="margin-top:6px">ได้จาก Apps Script → ทำให้ใช้งานได้ → จัดการการทำให้ใช้งานได้ → คัดลอก URL เว็บแอป<br>ต้องขึ้นต้นด้วย <b>script.google.com/macros/s/</b> (ถ้ามี /a/macros/mahidol.ac.th/ จะใช้ไม่ได้ ให้ตั้งสิทธิ์ผู้เข้าถึงเป็น “ทุกคน”)<br>ค่านี้จำไว้เฉพาะเครื่องนี้ ถ้าจะให้ทุกคนใช้ได้ ให้สร้างไฟล์ config.js ใน GitHub</div><div id="apimsg" class="small" style="margin-top:8px"></div></div>
+  <div class="mf"><button class="btn" data-act="mclose">ยกเลิก</button><button class="btn pri" id="apiok">ทดสอบและบันทึก</button></div>`);
+  document.getElementById('apiok').onclick=async()=>{const u=document.getElementById('apiin').value.trim();const m=document.getElementById('apimsg');
+    if(!okUrl(u)){m.innerHTML='<span style="color:var(--bad)">รูปแบบ URL ไม่ถูกต้อง ต้องเป็น https://script.google.com/macros/s/…/exec</span>';return}
+    m.textContent='กำลังทดสอบ…';try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:'apiLogin',args:['x']}),redirect:'follow'});const j=await r.json();if(!('ok' in j))throw new Error(j.err||'ตอบกลับไม่ถูกต้อง');
+      localStorage.setItem('en_api',u);closeModal();toast('เชื่อมต่อสำเร็จ');V.err=null;reload(true)}catch(e){m.innerHTML='<span style="color:var(--bad)">เชื่อมต่อไม่ได้ ('+esc(e.message||e)+') — ตรวจว่า Deploy เป็น “เว็บแอป” สิทธิ์ “ทุกคน” และกด Deploy เวอร์ชันใหม่แล้ว</span>'}}}
+function gs(fn,...args){const u=apiUrl();
+  if(!u)return Promise.reject(new Error('ยังไม่ได้ตั้งค่า URL เว็บแอป (กดปุ่ม “ตั้งค่าการเชื่อมต่อ”)'));
+  return fetch(u,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args}),redirect:'follow'})
+    .catch(()=>{throw new Error('ติดต่อ Apps Script ไม่ได้ — ตรวจอินเทอร์เน็ต และสิทธิ์ Deploy ต้องเป็น “ทุกคน”')})
+    .then(r=>{if(!r.ok)throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ('+r.status+')');return r.text()})
+    .then(t=>{let j;try{j=JSON.parse(t)}catch(e){throw new Error('Apps Script ไม่ได้ตอบเป็นข้อมูล — มักเกิดจากยังไม่ได้อนุญาตสิทธิ์ หรือสิทธิ์ผู้เข้าถึงไม่ใช่ “ทุกคน” (ลอง Deploy เวอร์ชันใหม่)')}
+      if(j.err)throw new Error(j.err);return j.ok})}
 let SYNC=0;
 function reindex(){S.eMap={};S.electives.forEach(e=>S.eMap[e.id]=e)}
 function applyAll(json,fromCache){const d=typeof json==='string'?JSON.parse(json):json;S.electives=d.electives||[];S.teachers=d.teachers||[];S.dens=d.dens||{months:[],mon:{},thu:{},monExtra:{}};S.holidays=d.holidays||[];S.leaves=d.leaves||[];S.opd=d.opd||{};S.config=d.config||{};S.clinics=d.clinics||[];reindex();
@@ -436,7 +468,7 @@ const storeOf=name=>name==='clinics'?{items:S.clinics}:name==='holidays'?{items:
 const _saveS=(name,data,msg,h)=>W('apiSaveStore',[name,JSON.stringify(data)],msg||'บันทึกแล้ว',()=>{const d=clone(data);if(name==='clinics')S.clinics=d.items;else if(name==='holidays')S.holidays=d.items;else if(name==='teachers')S.teachers=d.items;else if(name==='dens')S.dens=d;else if(name==='config')S.config=d},h);
 const SNAME={clinics:'คลินิกพิเศษ',holidays:'วันหยุด',teachers:'รายชื่ออาจารย์',dens:'ตารางเด้น',config:'การตั้งค่า'};
 const saveStore=(name,data,msg)=>{const prev=clone(storeOf(name)),cur=clone(data);return _saveS(name,cur,msg,{label:SNAME[name]||name,undo:()=>_saveS(name,prev,'ย้อนกลับแล้ว'),redo:()=>_saveS(name,cur)})};
-async function reload(fresh){if(Q.length){const ok=await flushQ();if(!ok){rr();return}}if(V.inlineFocus){V.needRender=true}busy(1);try{const j=await gs('apiGetAll',PIN,!!fresh);if(!Q.length)applyAll(j);V.loaded=true;V.err=null}catch(e){if(!V.loaded||!S.teachers.length){V.loaded=true;V.err=(e&&e.message)||String(e)}else toast('อัปเดตข้อมูลไม่สำเร็จ ใช้ข้อมูลล่าสุดที่มี',1)}busy(-1);rr()}
+async function reload(fresh){if(Q.length){const ok=await flushQ();if(!ok){rr();return}}if(V.inlineFocus){V.needRender=true}busy(1);try{const j=await gs('apiGetAll',PIN,!!fresh);if(!Q.length)applyAll(j);V.loaded=true;V.err=null}catch(e){if(!V.loaded||!S.teachers.length){V.loaded=true;V.err=(e&&e.message)||String(e)}else toast('อัปเดตข้อมูลไม่สำเร็จ: '+((e&&e.message)||e)+' — ใช้ข้อมูลล่าสุดที่มี',1)}busy(-1);rr()}
 window.addEventListener('beforeunload',ev=>{flushInline();if(INFL.size){ev.preventDefault();ev.returnValue=''}});
 async function boot(){renderTabs();
   try{const c=localStorage.getItem('en_data_v2');if(c){applyAll(c,true);V.loaded=true;render()}}catch(e){}   // เปิดทันทีจากข้อมูลที่จำไว้
@@ -462,7 +494,7 @@ function monthNav(){const ks=new Set();S.electives.forEach(e=>monthsIn(e.start,e
 function render(){const m=document.getElementById('main');if(V.only)V.tab='opd';
   if(!V.loaded){m.innerHTML='<div class="loading"><div class="spin"></div>กำลังโหลดข้อมูล...</div>';return}
   let top='';
-  if(V.err)top='<div class="alert bad">โหลดข้อมูลจาก Google Sheets ไม่สำเร็จ: '+esc(V.err)+'</div>';
+  if(V.err)top='<div class="alert bad">โหลดข้อมูลจาก Google Sheets ไม่สำเร็จ: '+esc(V.err)+(typeof apiSetup==='function'?' <button class="btn sm" onclick="apiSetup()">ตั้งค่าการเชื่อมต่อ</button>':'')+'</div>';
   else if(!S.teachers.length&&!S.electives.length)top='<div class="alert warn">ยังไม่มีข้อมูลในระบบ</div>';
   const fn={opd:vOPD,list:vList,den:vDen,leave:vLeave,rules:vRules}[V.tab]||vOPD;
   m.innerHTML=top+draftBanner()+`<div class="panel">${fn()}</div>`;renderUndo()}
@@ -485,7 +517,7 @@ function vList(){const mk=V.mk,c=cfg();
     <td><input type="date" class="ie" data-ie="start" data-id="${e.id}" value="${e.start}"><input type="date" class="ie" data-ie="end" data-id="${e.id}" value="${e.end}" style="margin-top:3px"></td>
     <td>${ie(e,'name','ชื่อ-สกุล')}</td><td>${ie(e,'position','ตำแหน่ง')}</td>
     <td>${ie(e,'institute','สถาบัน')}<div class="row" style="gap:4px;margin-top:3px">${sel(e,'inst_type',[['internal','ในสถาบัน'],['external','นอกสถาบัน']])}${sel(e,'cat',[['doctor','แพทย์'],['student','นศพ.'],['medrot','R2 Med']])}</div></td>
-    <td>${sel(e,'days',[['both','จ. + พฤ.'],['thu','เฉพาะพฤหัส'],['mon','เฉพาะจันทร์']])}${ie(e,'tag','หน่วยใน OPD')}</td>
+    <td>${sel(e,'days',[['both','จ. + พฤ.'],['thu','เฉพาะพฤหัส'],['mon','เฉพาะจันทร์']])}${sel(e,'focus',[['','หมุนเวียนอาจารย์'],...S.teachers.map(t=>[t.id,'★ shadow '+t.short])])}${ie(e,'tag','หน่วยใน OPD')}</td>
     <td>${ie(e,'signed','')}</td><td>${ie(e,'phone','')}</td><td>${ie(e,'note','')}</td>
     <td style="white-space:nowrap"><span class="ies" data-st="${e.id}"></span><button class="icon-btn" data-act="eedit" data-id="${e.id}" title="เปิดฟอร์มเต็ม">${ICON.edit}</button><button class="icon-btn" data-act="edel" data-id="${e.id}" title="ลบ" style="color:var(--bad)">${ICON.del}</button></td></tr>`).join('');
   const rows=list.map(e=>`<tr data-eid="${e.id}">
@@ -520,7 +552,7 @@ function vOPD(){const R=computeMonth(V.mk);const W2=weeksOf(R.days);const hl=V.h
     const n=d.rows.reduce((s,r)=>s+r.ids.length,0);
     const rows=d.rows.filter(r=>!V.tf||r.t.id===V.tf).map(r=>{let el='';let cls='';
       if(r.status){el=`<span class="stx ${r.status==='ราชการ'||r.status==='ประชุม'?'r':''}">${esc(r.status)}</span>${r.statusNote?` <span class="small muted">${esc(r.statusNote)}</span>`:''}`;cls='st'}
-      else if(r.ids.length||r.text){el=r.ids.map(id=>{const e=EBY(id);return `<span class="dname ${hl===id?'hl':''} ${r.manual?'man':''}" title="${esc(e.name+' · '+e.institute)}">${esc(shortName(e))}${e.tag?` <small style="font-weight:500;opacity:.75">(${esc(e.tag)})</small>`:''}</span>`}).join('')+(r.text?`<span class="small">${esc(r.text)}</span>`:'')}
+      else if(r.ids.length||r.text){el=r.ids.map(id=>{const e=EBY(id);return `<span class="dname ${hl===id?'hl':''} ${r.manual?'man':''} ${e.focus===r.t.id?'shd':''}" ${canWrite?`data-act="mvname" data-e="${id}" data-d="${d.date}" data-t="${r.t.id}"`:''} title="${esc(e.name+' · '+e.institute+(canWrite?' — คลิกเพื่อย้าย':''))}">${e.focus===r.t.id?'★ ':''}${esc(shortName(e))}${e.tag?` <small style="font-weight:500;opacity:.75">(${esc(e.tag)})</small>`:''}</span>`}).join('')+(r.text?`<span class="small">${esc(r.text)}</span>`:'')}
       else if(r.clinic){el=`<span class="clx">${esc(r.clinic.label||'คลินิกพิเศษ')}</span><span class="small muted">ไม่จัด Elective</span>`;cls='blk'}
       else if(r.block){el=`<span title="${esc(r.block)}">— ${esc(r.block)}</span>`;cls='blk'}
       else{cls='empty-el'}
@@ -784,10 +816,35 @@ function cellForm(date,tid){const mk=mkOf(date);const R=computeMonth(mk);const d
   const sc=document.getElementById('stclr');if(sc)sc.onclick=async()=>{
     ensureFrozen(mk,'แก้ไขตาราง');if(st.from===st.to){if(await delLeave(st.id))closeModal()}else{closeModal();leaveForm(st)}}}
 
+/* ---------- ย้ายแพทย์: คลิกชื่อใน OPD แล้วเลือกอาจารย์ปลายทาง ---------- */
+function moveForm(eid,date,tid){const e=EBY(eid);const mk=mkOf(date);const R=computeMonth(mk);const d=R.days.find(x=>x.date===date);if(!e||!d||!d.rows)return;
+  const btns=d.rows.map(r=>{const cur=r.t.id===tid;const why=r.status||(r.clinic&&r.clinic.label)||r.block||'';const dis=cur||!!why;
+    const names=r.ids.filter(i=>i!==eid).map(i=>shortName(EBY(i))).join(', ');
+    return `<button class="mvb ${cur?'cur':''}" data-to="${r.t.id}" ${dis?'disabled':''}><b>${esc(r.t.short)}</b> <span class="small muted">${esc(r.t[d.dow].room)}</span><div class="small">${cur?'อยู่ห้องนี้ตอนนี้':why?esc(why):names?esc(names):'<span class="muted">ว่าง</span>'}</div></button>`}).join('');
+  openModal(`<div class="mh"><h3>ย้าย ${esc(shortName(e))}</h3><span class="sp"></span><button class="icon-btn" data-act="mclose">${ICON.x}</button></div>
+   <div class="mb"><div class="small muted" style="margin-bottom:8px">${esc(e.name)} · ${d.dow==='mon'?'วันจันทร์':'วันพฤหัสบดี'} ${esc(fmtDL(date))} · ตอนนี้อยู่กับ <b>${esc(tName(tid))}</b></div>
+    <div style="font-weight:600;margin-bottom:6px">แตะชื่ออาจารย์ที่ต้องการย้ายไป</div>
+    <div class="mvgrid">${btns}</div>
+    <label class="row" style="margin-top:12px;gap:8px;align-items:flex-start"><input type="checkbox" id="mvall" ${e.focus?'checked':''} style="margin-top:4px"><span>ให้อยู่กับอาจารย์ท่านนี้ <b>ทุกวัน</b> ตลอดช่วง elective (ตั้งเป็นแพทย์ shadow)<br><span class="small muted">ถ้าไม่ติ๊ก จะย้ายเฉพาะวันนี้วันเดียว</span></span></label>
+   </div>
+   <div class="mf"><button class="btn red" id="mvout" style="margin-right:auto">แพทย์ลา/ไม่มาวันนี้</button>${e.focus?'<button class="btn" id="mvfree">เลิก shadow (กลับไปหมุนเวียน)</button>':''}<button class="btn" data-act="mclose">ยกเลิก</button></div>`);
+  const strip=(D,from,to)=>{Object.keys(D.cells||{}).forEach(k=>{const dt=k.split('|')[0];if(dt>=from&&dt<=to)D.cells[k].ids=(D.cells[k].ids||[]).filter(i=>i!==eid)});
+    Object.keys(D.snap||{}).forEach(dt=>{if(dt>=from&&dt<=to)Object.keys(D.snap[dt]).forEach(t=>{D.snap[dt][t]=D.snap[dt][t].filter(i=>i!==eid)})})};
+  document.querySelectorAll('.mvb[data-to]').forEach(b=>b.onclick=async()=>{const to=b.dataset.to;const all=document.getElementById('mvall').checked;const D=frozenDoc(mk);D.cells=D.cells||{};D.snap=D.snap||{};
+    if(all){strip(D,mStart(mk),mEnd(mk));const ne=clone(e);ne.focus=to;
+      await saveElective(ne);await saveOpd(mk,D,'ย้าย '+shortName(e)+' ไปอยู่กับ '+tName(to)+' ทุกวันแล้ว');closeModal();return}
+    strip(D,date,date);const rt=d.rows.find(x=>x.t.id===to);const key=date+'|'+to;
+    const needCell=D.cells[key]||(e.focus&&e.focus!==to)||(rt.ids.filter(i=>i!==eid).length+1>capOf(rt.t)+1);
+    if(needCell){const c0=D.cells[key]||{ids:rt.ids.filter(i=>i!==eid),text:rt.text||''};c0.ids=(c0.ids||[]).concat(eid);D.cells[key]=c0}
+    else{D.snap[date]=D.snap[date]||{};D.snap[date][to]=(D.snap[date][to]||[]).concat(eid)}
+    if(await saveOpd(mk,D,'ย้าย '+shortName(e)+' ไป '+tName(to)+' แล้ว'))closeModal()});
+  document.getElementById('mvout').onclick=async()=>{const ne=clone(e);ne.leaves=(ne.leaves||[]).concat(date);ensureFrozen(mk,'แก้ไขตาราง');await saveElective(ne);closeModal();toast('บันทึก '+shortName(e)+' ลาวันที่ '+fmtD(date)+' แล้ว')};
+  const fr=document.getElementById('mvfree');if(fr)fr.onclick=async()=>{const ne=clone(e);ne.focus='';await saveElective(ne);closeModal()}}
+
 function loginBox(){openModal(`<div class="mh"><h3>เข้าสู่ระบบเพื่อแก้ไข</h3><span class="sp"></span><button class="icon-btn" data-act="mclose">${ICON.x}</button></div>
   <div class="mb"><label class="f">รหัสผ่าน (Admin หรือ ผู้บันทึก)<input type="password" id="pinin" autocomplete="current-password"></label><label class="row small" style="margin-top:10px"><input type="checkbox" id="pinrem"> จดจำการเข้าสู่ระบบในเครื่องนี้ (ไม่ควรเลือกถ้าเป็นเครื่องส่วนกลาง)</label></div>
   <div class="mf"><button class="btn" data-act="mclose">ยกเลิก</button><button class="btn pri" id="pinok">เข้าสู่ระบบ</button></div>`);
-  const go2=async()=>{const p=document.getElementById('pinin').value.trim();if(!p)return;try{const r=await gs('apiLogin',p);if(r==='viewer'){toast('รหัสไม่ถูกต้อง',1);return}PIN=p;try{sessionStorage.setItem('enpin',p);if(document.getElementById('pinrem').checked)localStorage.setItem('enpin_r',p)}catch(e){}V.needLogin=false;closeModal();await reload();toast(r==='admin'?'เข้าสู่ระบบ Admin แล้ว':'เข้าสู่ระบบผู้บันทึกแล้ว')}catch(e){toast('เข้าสู่ระบบไม่สำเร็จ',1)}};
+  const go2=async()=>{const p=document.getElementById('pinin').value.trim();if(!p)return;try{const r=await gs('apiLogin',p);if(r==='viewer'){toast('รหัสไม่ถูกต้อง',1);return}PIN=p;try{sessionStorage.setItem('enpin',p);if(document.getElementById('pinrem').checked)localStorage.setItem('enpin_r',p)}catch(e){}V.needLogin=false;closeModal();await reload();toast(r==='admin'?'เข้าสู่ระบบ Admin แล้ว':'เข้าสู่ระบบผู้บันทึกแล้ว')}catch(e){toast('เข้าสู่ระบบไม่สำเร็จ: '+((e&&e.message)||e),1)}};
   document.getElementById('pinok').onclick=go2;document.getElementById('pinin').onkeydown=e=>{if(e.key==='Enter')go2()};setTimeout(()=>document.getElementById('pinin').focus(),50)}
 
 
@@ -921,6 +978,7 @@ document.addEventListener('click',async ev=>{const a=ev.target.closest('[data-ac
    case'edel':{const e=EBY(a.dataset.id);if(!e)return;confirmBox(`ลบ <b>${esc(e.name)}</b> (${esc(fmtRange(e.start,e.end))}) ออกจากระบบ?`,'ลบ',()=>delElective(e.id));break}
    case'hlgo':{V.hl=a.dataset.id;const e=EBY(a.dataset.id);if(e&&!overlapsMonth(e,V.mk))V.mk=mkOf(e.start);closeModal();go('opd');break}
    case'cell':if(!canWrite)return;cellForm(a.dataset.d,a.dataset.t);break;
+   case'mvname':if(!canWrite)return;moveForm(a.dataset.e,a.dataset.d,a.dataset.t);break;
    case'ladd':leaveForm(null);break;
    case'ledit':leaveForm(S.leaves.find(l=>l.id===a.dataset.id));break;
    case'ldel':{const l=S.leaves.find(x=>x.id===a.dataset.id);if(l)confirmBox(`ลบรายการ ${esc(l.type)} ของ ${esc((TBY(l.teacher)||{}).short||'')}?`,'ลบ',()=>delLeave(l.id));break}
